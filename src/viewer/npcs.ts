@@ -108,6 +108,8 @@ export const BOSSES: Record<string, Boss> = {
   // the seals of pd_selbyen, which packs their model and barks (napping, the small one too)
   seal: { label: "Selbyen seal", model: "props_selbyen/seal", sequence: "idlesleepy", map: "pd_selbyen", voice: { folders: ["selbyen/"] } },
   sealSmall: { label: "Selbyen seal (small)", model: "props_selbyen/seal_small", sequence: "idlesleepy", map: "pd_selbyen", voice: { folders: ["selbyen/"] } },
+  // the reindeer robot of pd_snowville_event, which packs its model: a grey Pyro bot that only stands and runs like a loser (or is stunned)
+  deerPyro: { label: "Deer Pyro", model: "bots/pyro/deer_pyro", sequence: "Stand_LOSER", map: "pd_snowville_event" },
   // the farm's chickens of ctf_applejack, which packs their model (standing, sitting, pecking, walking and running; five feathers)
   chicken: { label: "Chicken", model: "applejack/applejack_chicken", sequence: "stand_a", map: "ctf_applejack" },
 };

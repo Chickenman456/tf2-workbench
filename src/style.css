@@ -25,7 +25,7 @@ body { background: var(--bg); color: var(--fg); font: var(--ui-fw-body) var(--ui
 #dockBottom { grid-area: 2 / 2; border-right: 0; border-top: 1px solid var(--line); }
 .animPane { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, .7fr) minmax(0, 1.6fr); gap: 20px; }
 .animPane[hidden], .flexPane[hidden], .lightPane[hidden], .particlesPane[hidden] { display: none; }
-.particlesPane { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
+.particlesPane { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: stretch; gap: 12px; overflow: auto; padding: 4px; }
 .particleFind { display: flex; align-items: center; gap: var(--ui-2); }
 .particleFind .text { flex: 1; min-width: 0; }
 .particleCustom { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
@@ -38,6 +38,47 @@ body { background: var(--bg); color: var(--fg); font: var(--ui-fw-body) var(--ui
 .particlePickerRow { display: flex; align-items: stretch; gap: 6px; }
 .particlePickerRow select { flex: 1; min-width: 0; }
 .particlePickerRow button { flex: 0 0 28px; padding: 0; font-size: var(--ui-fs-glyph); }
+.particleSection { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-raised); }
+.particleSectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.particleSectionHead h3, .particleSectionHead h4 { margin: 0; }
+.particleSectionHead .hint { text-align: right; }
+.particleSectionFoot { display: grid; grid-template-columns: minmax(150px, auto) minmax(0, 1fr); align-items: center; gap: 10px; }
+.particleSectionFoot .hint { min-width: 0; }
+.particleOffset { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.particleOffset[hidden] { display: none; }
+.particleOffset .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.particleQc { padding: 12px; }
+.particleQc > summary { cursor: pointer; list-style: none; }
+.particleQc > summary::-webkit-details-marker { display: none; }
+.particleQc > summary::after { content: "▾"; margin-left: auto; color: var(--ui-dim); }
+.particleQc:not([open]) > summary::after { content: "▸"; }
+.particleQcFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.particleQcFields > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-weight: 600; }
+.particleQcFields select { width: 100%; min-width: 0; }
+.particleQcTarget { padding: 8px 10px; border-left: 3px solid var(--accent); border-radius: 2px var(--ui-radius) var(--ui-radius) 2px; background: var(--bg); color: var(--fg); font-size: var(--ui-fs-small); }
+.particleQcFields .particleQcBone { grid-column: 1 / -1; }
+.particleQcGroup { min-width: 0; margin: 0; padding: 8px 10px 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
+.particleQcGroup legend { padding: 0 5px; color: var(--ui-dim); font-size: var(--ui-fs-small); }
+.particleQcNumbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.particleQcNumbers label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; min-width: 0; }
+.particleQcNumbers input { box-sizing: border-box; width: 100%; min-width: 0; }
+.particleQcReset { grid-column: 1 / -1; justify-self: end; }
+.particleQcActions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.particleQcActions button { min-width: 0; white-space: normal; }
+.particleQcCode { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-weight: 600; }
+.particleQcOutput { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 8px; resize: vertical; font-family: monospace; font-weight: 400; }
+.particleQcPreview { display: flex; flex-direction: column; gap: 9px; min-width: 0; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.particleQcPreview .particleSectionHead { margin-bottom: 1px; }
+.particleQcPreview > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-weight: 600; }
+.particleQcPreview .particleQcActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.particleQcPreview .hint { margin: 0; }
+@media (max-width: 620px) {
+  .particleQcFields { grid-template-columns: minmax(0, 1fr); }
+  .particleQcFields .particleQcBone { grid-column: auto; }
+  .particleSectionHead { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .particleSectionHead .hint { text-align: left; }
+  .particleSectionFoot { grid-template-columns: minmax(0, 1fr); }
+}
 .dockTabs { display: flex; align-items: stretch; gap: 2px; margin: -4px -12px 8px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .dockTabs button { position: relative; margin: 0; border: 0; border-radius: 0; padding: 7px 12px; background: transparent; color: var(--dim); white-space: nowrap; box-shadow: inset 0 -2px 0 transparent; }
 .dockTabs button:hover { background: var(--ui-hover); color: var(--fg); }

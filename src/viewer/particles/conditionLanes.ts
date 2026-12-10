@@ -83,8 +83,10 @@ export class ConditionLane {
     this.release();
   }
 
-  step(dt: number, camera: THREE.Camera) {
+  step(dt: number, camera: THREE.Camera, paused = false) {
     if (this.disposed || !this.target) return;
+    if (paused) { this.group.visible = false; return; }
+    this.group.visible = true;
     if (!this.abandoned) this.target.actor.attachParticles(this.group);
     const burst = this.target.burst;
     if (burst && !this.releasing && !this.abandoned) {
@@ -159,13 +161,19 @@ export class ConditionParticles {
     });
   }
 
+  private remove(lane: ConditionLane) {
+    lane.dispose();
+    const list = (this.lanes.get(lane.system) ?? []).filter((item) => item !== lane);
+    if (list.length) this.lanes.set(lane.system, list); else this.lanes.delete(lane.system);
+  }
+
   /** Builds lanes ahead of the first burst (a throw is no time to start helpers). */
   warm(system: string, count: number) {
     for (let i = 0; i < count; i++) this.build(system)?.catch(this.onError);
   }
 
   /** Makes the character's particles what it `wants`: starts the ones it lacks, releases the ones it no longer is in. */
-  sync(actor: Actor, wants: LaneWant[]) {
+  sync(actor: Actor, wants: LaneWant[], cut = false) {
     let leases = this.leases.get(actor);
     if (!leases) this.leases.set(actor, (leases = new Map()));
     const mine = leases;
@@ -173,7 +181,7 @@ export class ConditionParticles {
     for (const [id, lease] of [...mine]) {
       if (wanted.get(id)?.key === lease.key) continue;
       mine.delete(id);
-      lease.lane?.release();
+      if (cut && lease.lane) this.remove(lease.lane); else lease.lane?.release();
     }
     for (const want of wants) {
       const id = want.id ?? want.system;
@@ -199,8 +207,8 @@ export class ConditionParticles {
     this.leases.delete(actor);
   }
 
-  step(dt: number, camera: THREE.Camera) {
-    for (const lane of this.all) lane.step(dt, camera);
+  step(dt: number, camera: THREE.Camera, paused = false) {
+    for (const lane of this.all) lane.step(dt, camera, paused);
   }
 
   dispose() {

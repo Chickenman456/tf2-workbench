@@ -265,18 +265,51 @@ app.innerHTML = `
     <aside id="dockBottom" class="panel dock" data-dock="bottom">
       <section id="lightSetupsPane" class="lightPane lightSetupsPane" hidden><section id="lightSetupsBody" class="lightCol lightSetups"></section></section>
       <div id="particlesPane" class="particlesPane" hidden>
-        <div id="unusualBar" class="particleFind"><input id="unusualSearch" class="text" placeholder="Filter unusual effects by name or ID…" aria-label="Filter unusual effects" /></div>
-        <div class="particlePickers">
-          <div><label for="unusualHatPane">Hat effect</label><div class="particlePickerRow"><select id="unusualHatPane" aria-label="Hat unusual effect" title="The hat's unusual effect (on the first hat worn unless picked on another hat's card)"><option value="">None</option></select><button id="unusualHatPaneClear" title="Remove hat effect" aria-label="Remove hat effect" disabled>×</button></div></div>
-          <div><label for="unusualTauntPane">Taunt effect</label><div class="particlePickerRow"><select id="unusualTauntPane" aria-label="Taunt unusual effect"><option value="">None</option></select><button id="unusualTauntPaneClear" title="Remove taunt effect" aria-label="Remove taunt effect" disabled>×</button></div></div>
-        </div>
-        <label id="unusualNoGenteelRow" class="check particleGenteel" title="Puts out the Genteel Smoke (the pipe smoke, attached effect 28) of the pipes, cigars and cigarettes this character wears" hidden><input type="checkbox" id="unusualNoGenteel" /> Disable Genteel Smoke</label>
-        <div class="row2"><button id="unusualLoadZip" title="Adds an effect from a .zip (a folder tree with particles/*.pcf and the materials it uses). It is kept by the app and shows up in both pickers under Custom effects.">Load custom effect (.zip)…</button></div>
-        <div id="unusualCustom" class="particleCustom"></div>
-        <div id="unusualCatalog" class="dim hint">Loading the installed unusual catalog…</div>
-      
-        <div class="row2"><button id="unusualRestart">Restart effects</button></div>
-        <div id="unusualStatus" class="dim hint" role="status"></div>
+        <section class="particleSection">
+          <div class="particleSectionHead"><h3>Unusual effects</h3><span class="dim hint">Choose effects for the selected character</span></div>
+          <div id="unusualBar" class="particleFind"><input id="unusualSearch" class="text" placeholder="Filter unusual effects by name or ID…" aria-label="Filter unusual effects" /></div>
+          <div class="particlePickers">
+            <div><label for="unusualHatPane">Hat effect</label><div class="particlePickerRow"><select id="unusualHatPane" aria-label="Hat unusual effect" title="The hat's unusual effect (on the first hat worn unless picked on another hat's card)"><option value="">None</option></select><button id="unusualHatPaneClear" title="Remove hat effect" aria-label="Remove hat effect" disabled>×</button></div><div id="unusualHatOffset" class="particleOffset"></div></div>
+            <div><label for="unusualTauntPane">Taunt effect</label><div class="particlePickerRow"><select id="unusualTauntPane" aria-label="Taunt unusual effect"><option value="">None</option></select><button id="unusualTauntPaneClear" title="Remove taunt effect" aria-label="Remove taunt effect" disabled>×</button></div><div id="unusualTauntOffset" class="particleOffset"></div></div>
+          </div>
+          <label id="unusualNoGenteelRow" class="check particleGenteel" title="Puts out the Genteel Smoke (the pipe smoke, attached effect 28) of the pipes, cigars and cigarettes this character wears" hidden><input type="checkbox" id="unusualNoGenteel" /> Disable Genteel Smoke</label>
+          <div class="particleSectionFoot"><button id="unusualRestart">Restart effects</button><div id="unusualStatus" class="dim hint" role="status"></div></div>
+        </section>
+        <section class="particleSection">
+          <div class="particleSectionHead"><h3>Custom effects</h3><span class="dim hint">Add effects from a ZIP</span></div>
+          <button id="unusualLoadZip" title="Adds an effect from a .zip (a folder tree with particles/*.pcf and the materials it uses). It is kept by the app and shows up in both pickers under Custom effects.">Load custom effect (.zip)…</button>
+          <div id="unusualCustom" class="particleCustom"></div>
+          <div id="unusualCatalog" class="dim hint">Loading the installed unusual catalog…</div>
+        </section>
+        <details class="particleSection particleQc" open>
+          <summary class="particleSectionHead"><h3>Attachment QC generator</h3><span class="dim hint">Create and position model attachments</span></summary>
+          <div id="qcTarget" class="particleQcTarget">Select a model in the Outliner to edit its attachments.</div>
+          <div class="particleQcFields">
+            <label>Attachment name<input id="qcAttachmentName" class="text" placeholder="genteel_smoke" spellcheck="false" /></label>
+            <label>Existing attachment<select id="qcAttachmentSelect" aria-label="Model attachment"><option value="">None — create a new attachment</option></select></label>
+            <label class="particleQcBone">Target bone<select id="qcBoneSelect" aria-label="Target bone"></select></label>
+            <fieldset class="particleQcGroup"><legend>Position</legend><div class="particleQcNumbers">
+              <label>X <input id="qcX" type="number" step="0.01" value="0" /></label>
+              <label>Y <input id="qcY" type="number" step="0.01" value="0" /></label>
+              <label>Z <input id="qcZ" type="number" step="0.01" value="0" /></label>
+            </div></fieldset>
+            <fieldset class="particleQcGroup"><legend>Rotation</legend><div class="particleQcNumbers">
+              <label>Pitch <input id="qcPitch" type="number" step="1" value="0" /></label>
+              <label>Yaw <input id="qcYaw" type="number" step="1" value="0" /></label>
+              <label>Roll <input id="qcRoll" type="number" step="1" value="0" /></label>
+            </div></fieldset>
+            <button id="qcResetPlacement" class="particleQcReset" type="button" title="Reset position and rotation to zero">Reset placement</button>
+          </div>
+          <div class="particleQcActions"><button id="qcAdd">Add attachment</button><button id="qcCopy">Copy QC</button><button id="qcClear">Clear list</button></div>
+          <label class="particleQcCode">Current QC line<textarea id="qcPreview" class="particleQcOutput" rows="2" readonly></textarea></label>
+          <label class="particleQcCode">Added attachment lines<textarea id="qcList" class="particleQcOutput" rows="5" readonly placeholder="Your QC lines will appear here"></textarea></label>
+          <div class="particleQcPreview">
+            <div class="particleSectionHead"><h4>Particle preview</h4><span class="dim hint">Optional · preview the effect at this attachment</span></div>
+            <label>Particle system<select id="qcParticleSystem" aria-label="Particle system"><option value="drg_pipe_smoke" selected>genteel_smoke · Genteel Smoke</option></select></label>
+            <div class="particleQcActions"><button id="qcMoveInView">Place in 3D view</button><button id="qcParticlePreview">Preview particle</button></div>
+            <div id="qcParticleStatus" class="dim hint" role="status"></div>
+          </div>
+        </details>
       </div>
       <div id="animPane" class="animPane">
       <div class="animCol">

@@ -117,7 +117,7 @@ import { BloomPass, LOOK_GLSL, applyLookUniforms, createLookUniforms, grainSeed,
 import { DofPass, MotionAccumulator, subframeOffsets } from "./lookPasses";
 import { FloorReflection } from "./floorReflection";
 import { DEFAULT_RIM_LIGHT, MAX_RIM_LIGHTS, parseRimLight, type RimLightState } from "./rimLight";
-import { ActorEffects, cosmeticHitboxes, nativeHitboxes } from "./particles/effects";
+import { ActorEffects, cosmeticHitboxes, nativeHitboxes, placeByHand } from "./particles/effects";
 import { ConditionParticles, type LaneWant } from "./particles/conditionLanes";
 import { loadParticleModel } from "./particles/assets";
 import { CONDITION_SECONDS, conditionParticles, type ConditionKey, type Conditions } from "./conditions";
@@ -250,6 +250,19 @@ export class Viewer {
   readonly cameras: CameraRig;
   onUnusualError: (actor: Actor, error: unknown) => void = () => {};
   private readonly unusualEffects = new Map<Actor, { key: string; settings: UnusualSettings; effect: ActorEffects | null; pending: Promise<void> }>();
+  private effectEdit: { actor: Actor; kind: "hat" | "taunt" } | null = null;
+  private readonly effectPivot = new THREE.Object3D();
+  private effectGizmos: GizmoSet | null = null;
+  private qcAttachmentEdit: { actor: Actor; bone: number; position: [number, number, number]; rotation: [number, number, number]; onChange: (position: [number, number, number], rotation: [number, number, number]) => void } | null = null;
+  private readonly qcAttachmentPivot = new THREE.Object3D();
+  private qcAttachmentGizmos: GizmoSet | null = null;
+  private qcAttachmentMarker: THREE.Group | null = null;
+  private qcAttachmentDragPlayback: { actor: Actor; playing: boolean } | null = null;
+  private qcAttachmentDragFrame: THREE.Matrix4 | null = null;
+  private qcPreviewActor: Actor | null = null;
+  private qcPreviewFrame: () => THREE.Matrix4 = () => new THREE.Matrix4();
+  private qcParticleError: (error: unknown) => void = (error) => console.error("QC particle preview unavailable", error);
+  private readonly qcParticles = new ConditionParticles(undefined, (error) => this.qcParticleError(error));
   /** The particles of the conditions a character is in (drips, flames), and the seconds left of the conditions Play mode applied. */
   private readonly conditionParticles = new ConditionParticles();
   /** The particle systems of what the characters play (a taunt's events, the Shred Alert's lightning), on lanes of their own (see setTauntParticles). */
@@ -997,7 +1010,10 @@ void main() {
         }
       }
       if (!moved && this.reactions?.animating) moved = true;
+      this.placeEffectGizmo();
+      this.placeQcAttachmentGizmo();
       for (const entry of this.unusualEffects.values()) entry.effect?.step(dt, this.camera);
+      this.qcParticles.step(dt, this.camera, !!this.qcAttachmentGizmos?.dragging);
       if (this.world?.visible) this.mapParticles?.step(dt, this.camera);
       if (this.doorDecals.length) this.moveDoorDecals();
       this.conditionParticles.step(this.conditionsPaused && this.conditionTimers.size ? 0 : dt, this.camera);
@@ -1196,6 +1212,7 @@ void main() {
     effects.length = 0;
     for (const entry of this.unusualEffects.values()) if (entry.effect) effects.push(entry.effect);
     for (const lane of this.conditionParticles.all) effects.push(lane);
+    for (const lane of this.qcParticles.all) effects.push(lane);
     for (const lane of this.tauntParticles.all) effects.push(lane);
     for (const lane of this.waterParticles.all) effects.push(lane);
     for (const entry of this.weaponEffects.values()) if (entry.effect) effects.push(entry.effect);
@@ -1752,13 +1769,17 @@ void main() {
   async setUnusuals(actor: Actor, settings: UnusualSettings, restart = false, seed = 0): Promise<void> {
     if (!settings.silver && !settings.arctic && !settings.hatEffect && !settings.tauntEffect && !(settings.weaponEffect && settings.weaponItem) && !settings.items?.length) { this.clearUnusuals(actor); return; }
     // (the model each item with an effect of its own wears too: a style is another model, and its effect is made again on it)
-    const key = JSON.stringify([actor.particleModel?.path, actor.particleTeam, actor.particleCosmetic(settings.hatItem)?.path, settings.weaponItem ? actor.particleCosmetic(settings.weaponItem)?.path : null, (settings.items ?? []).map((x) => actor.particleCosmetic(x.item)?.path), settings]);
+    const { hatOffset, tauntOffset, hatRotation, tauntRotation, ...made } = settings;
+    const key = JSON.stringify([actor.particleModel?.path, actor.particleTeam, actor.particleCosmetic(settings.hatItem)?.path, settings.weaponItem ? actor.particleCosmetic(settings.weaponItem)?.path : null, (settings.items ?? []).map((x) => actor.particleCosmetic(x.item)?.path), made]);
     const previous = this.unusualEffects.get(actor);
-    if (previous?.key === key && !restart) return previous.pending;
+    if (previous?.key === key && !restart) {
+      Object.assign(previous.settings, { hatOffset, tauntOffset, hatRotation, tauntRotation });
+      return previous.pending;
+    }
     this.clearUnusuals(actor);
     const entry = { key, settings: { ...settings }, effect: null as ActorEffects | null, pending: Promise.resolve() };
     this.unusualEffects.set(actor, entry);
-    entry.pending = ActorEffects.create(actor, { ...settings }, (error) => {
+    entry.pending = ActorEffects.create(actor, entry.settings, (error) => {
       if (this.unusualEffects.get(actor) === entry) this.onUnusualError(actor, error);
     }, () => this.floorLevel(), seed).then((effect) => {
       if (this.unusualEffects.get(actor) !== entry) effect.dispose();
@@ -1787,6 +1808,150 @@ void main() {
   holdEffects(actor: Actor, on: boolean) {
     const effect = this.unusualEffects.get(actor)?.effect;
     if (effect) effect.hold = on;
+  }
+
+  onEffectPlaced: (actor: Actor, kind: "hat" | "taunt", offset: [number, number, number], rotation: [number, number, number]) => void = () => {};
+
+  editEffectPlacement(actor: Actor | null, kind: "hat" | "taunt" = "hat") {
+    this.effectEdit = actor ? { actor, kind } : null;
+    if (actor && !this.effectGizmos) {
+      if (!this.effectPivot.parent) this.scene.add(this.effectPivot);
+      const set = this.effectGizmos = new GizmoSet({ camera: this.camera, dom: this.renderer.domElement, scene: this.scene }, ["move", "rotate"], { pivot: this.effectPivot, space: { move: "world", rotate: "local" } });
+      set.on("dragging-changed", (_role, _control, e) => { this.controls.enabled = !e.value; });
+      set.on("objectChange", (role) => this.effectGizmoMoved(role));
+      set.exclusiveDrag(() => this.showEffectGizmo());
+    }
+    this.showEffectGizmo();
+  }
+
+  private showEffectGizmo() {
+    const on = !!this.effectEdit && !!this.effectBase();
+    this.effectGizmos?.show("move", on, this.effectPivot);
+    this.effectGizmos?.show("rotate", on, this.effectPivot);
+  }
+
+  private effectBase() {
+    const edit = this.effectEdit;
+    const entry = edit ? this.unusualEffects.get(edit.actor) : undefined;
+    const base = edit && entry?.effect?.baseFrame(edit.kind);
+    return edit && entry && base ? { edit, entry, base, root: edit.actor.particleRootFrame() } : null;
+  }
+
+  private placeEffectGizmo() {
+    if (!this.effectEdit) return;
+    const b = this.effectBase();
+    const shown = !!this.effectGizmos?.controls.move?.enabled;
+    if (!!b !== shown) this.showEffectGizmo();
+    if (!b || this.effectGizmos?.dragging) return;
+    const s = b.entry.settings, hat = b.edit.kind === "hat";
+    const cp = b.base.clone();
+    placeByHand(cp, hat ? s.hatOffset : s.tauntOffset, hat ? s.hatRotation : s.tauntRotation);
+    const world = b.root.clone().multiply(cp);
+    world.decompose(this.effectPivot.position, this.effectPivot.quaternion, this.effectPivot.scale);
+    this.effectPivot.scale.set(1, 1, 1);
+    this.effectPivot.updateMatrixWorld(true);
+  }
+
+  private effectGizmoMoved(role: string) {
+    const b = this.effectBase();
+    if (!b) return;
+    const s = b.entry.settings, hat = b.edit.kind === "hat";
+    const offset = [...((hat ? s.hatOffset : s.tauntOffset) ?? [0, 0, 0])] as [number, number, number];
+    let rotation = [...((hat ? s.hatRotation : s.tauntRotation) ?? [0, 0, 0])] as [number, number, number];
+    const toCharacter = b.root.clone().invert();
+    if (role === "move") {
+      const at = this.effectPivot.position.clone().applyMatrix4(toCharacter), from = new THREE.Vector3().setFromMatrixPosition(b.base);
+      offset[0] = +(at.x - from.x).toFixed(2); offset[1] = +(at.y - from.y).toFixed(2); offset[2] = +(at.z - from.z).toFixed(2);
+    } else {
+      const rootQ = new THREE.Quaternion(), baseQ = new THREE.Quaternion(), v = new THREE.Vector3();
+      b.root.decompose(v, rootQ, new THREE.Vector3()); b.base.decompose(v, baseQ, new THREE.Vector3());
+      const turn = rootQ.invert().multiply(this.effectPivot.quaternion).multiply(baseQ.invert());
+      const e = new THREE.Euler().setFromQuaternion(turn, "XYZ");
+      rotation = [e.x, e.y, e.z].map((r) => +THREE.MathUtils.radToDeg(r).toFixed(2)) as [number, number, number];
+    }
+    if (hat) { s.hatOffset = offset; s.hatRotation = rotation; } else { s.tauntOffset = offset; s.tauntRotation = rotation; }
+    this.onEffectPlaced(b.edit.actor, b.edit.kind, offset, rotation);
+  }
+
+  editQcAttachment(spec: { actor: Actor; bone: number; position: [number, number, number]; rotation: [number, number, number]; onChange: (position: [number, number, number], rotation: [number, number, number]) => void } | null) {
+    if (this.qcAttachmentDragPlayback && (!spec || this.qcAttachmentDragPlayback.actor !== spec.actor)) this.restoreQcAttachmentDragPlayback();
+    this.qcAttachmentEdit = spec;
+    if (spec && !this.qcAttachmentGizmos) {
+      if (!this.qcAttachmentPivot.parent) this.scene.add(this.qcAttachmentPivot);
+      this.qcAttachmentMarker = new THREE.Group();
+      const marker = new THREE.Mesh(new THREE.SphereGeometry(1.25, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffc857, depthTest: false, transparent: true, opacity: 0.95 }));
+      marker.renderOrder = 1100;
+      this.qcAttachmentMarker.add(marker, new THREE.AxesHelper(7));
+      this.qcAttachmentPivot.add(this.qcAttachmentMarker);
+      const set = this.qcAttachmentGizmos = new GizmoSet({ camera: this.camera, dom: this.renderer.domElement, scene: this.scene }, ["move", "rotate"], { pivot: this.qcAttachmentPivot, space: { move: "world", rotate: "local" } });
+      set.on("dragging-changed", (_role, _control, e) => {
+        this.controls.enabled = !e.value;
+        if (e.value) {
+          const edit = this.qcAttachmentEdit, actor = edit?.actor, bone = edit?.actor.particleBoneFrame(edit.bone);
+          this.qcAttachmentDragFrame = edit && bone ? edit.actor.particleRootFrame().multiply(bone) : null;
+          if (actor && !this.qcAttachmentDragPlayback) {
+            this.qcAttachmentDragPlayback = { actor, playing: actor.playback.playing };
+            actor.playback.playing = false;
+          }
+        } else this.restoreQcAttachmentDragPlayback();
+      });
+      set.on("objectChange", (role) => this.qcAttachmentGizmoMoved(role));
+      set.exclusiveDrag(() => this.placeQcAttachmentGizmo());
+    }
+    this.placeQcAttachmentGizmo();
+  }
+
+  private restoreQcAttachmentDragPlayback() {
+    const state = this.qcAttachmentDragPlayback;
+    this.qcAttachmentDragPlayback = null;
+    this.qcAttachmentDragFrame = null;
+    if (state) state.actor.playback.playing = state.playing;
+  }
+
+  private placeQcAttachmentGizmo() {
+    const edit = this.qcAttachmentEdit, bone = edit?.actor.particleBoneFrame(edit.bone);
+    const on = !!edit && !!bone;
+    if (this.qcAttachmentMarker) this.qcAttachmentMarker.visible = on;
+    this.qcAttachmentGizmos?.show("move", on, this.qcAttachmentPivot);
+    this.qcAttachmentGizmos?.show("rotate", on, this.qcAttachmentPivot);
+    if (!edit || !bone || this.qcAttachmentGizmos?.dragging) return;
+    const rootBone = edit.actor.particleRootFrame().multiply(bone);
+    const local = new THREE.Matrix4().compose(
+      new THREE.Vector3(...edit.position),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...edit.rotation.map((n) => THREE.MathUtils.degToRad(n)) as [number, number, number], "XYZ")),
+      new THREE.Vector3(1, 1, 1),
+    );
+    rootBone.multiply(local).decompose(this.qcAttachmentPivot.position, this.qcAttachmentPivot.quaternion, this.qcAttachmentPivot.scale);
+    this.qcAttachmentPivot.scale.set(1, 1, 1);
+    this.qcAttachmentPivot.updateMatrixWorld(true);
+  }
+
+  private qcAttachmentGizmoMoved(role: string) {
+    const edit = this.qcAttachmentEdit, bone = edit?.actor.particleBoneFrame(edit.bone);
+    if (!edit || !bone) return;
+    const rootBone = this.qcAttachmentDragFrame?.clone() ?? edit.actor.particleRootFrame().multiply(bone);
+    const position = [...edit.position] as [number, number, number], rotation = [...edit.rotation] as [number, number, number];
+    if (role === "move") {
+      const local = this.qcAttachmentPivot.position.clone().applyMatrix4(rootBone.clone().invert());
+      position[0] = +local.x.toFixed(2); position[1] = +local.y.toFixed(2); position[2] = +local.z.toFixed(2);
+    } else {
+      const boneRotation = new THREE.Quaternion();
+      rootBone.decompose(new THREE.Vector3(), boneRotation, new THREE.Vector3());
+      const euler = new THREE.Euler().setFromQuaternion(boneRotation.invert().multiply(this.qcAttachmentPivot.quaternion), "XYZ");
+      rotation[0] = +THREE.MathUtils.radToDeg(euler.x).toFixed(2);
+      rotation[1] = +THREE.MathUtils.radToDeg(euler.y).toFixed(2);
+      rotation[2] = +THREE.MathUtils.radToDeg(euler.z).toFixed(2);
+    }
+    edit.position = position; edit.rotation = rotation; edit.onChange(position, rotation);
+  }
+
+  setQcParticlePreview(actor: Actor | null, system: string, frame: () => THREE.Matrix4, onError?: (error: unknown) => void) {
+    this.qcParticleError = onError ?? ((error) => console.error("QC particle preview unavailable", error));
+    if (this.qcPreviewActor && (this.qcPreviewActor !== actor || !system)) this.qcParticles.sync(this.qcPreviewActor, [], true);
+    this.qcPreviewActor = actor && system ? actor : null;
+    this.qcPreviewFrame = frame;
+    if (!actor || !system || !actor.particleModel) return;
+    this.qcParticles.sync(actor, [{ system, id: "qc-attachment-preview", key: system, target: () => ({ actor, cp: () => this.qcPreviewFrame(), boxes: () => [] }) }], true);
   }
 
   /** The floor of the scene (the lowest of the characters'), which is also z in Source space. */
@@ -5381,6 +5546,7 @@ void main() {
     const groups: THREE.Object3D[] = [];
     for (const entry of this.unusualEffects.values()) if (entry.effect) groups.push(entry.effect.group);
     for (const lane of this.conditionParticles.all) groups.push(lane.group);
+    for (const lane of this.qcParticles.all) groups.push(lane.group);
     for (const lane of this.tauntParticles.all) groups.push(lane.group);
     for (const entry of this.weaponEffects.values()) if (entry.effect) groups.push(entry.effect.group);
     for (const list of this.storedWeaponEffects.values()) for (const effect of list) groups.push(effect.group);
@@ -5389,7 +5555,7 @@ void main() {
 
   /** Whether these characters have a particle effect on them now (smoke, a hat's effect, a weapon's, a condition's). */
   hasParticles(actors: Actor[]): boolean {
-    return actors.some((a) => !!this.unusualEffects.get(a)?.effect || !!this.weaponEffects.get(a)?.effect || (this.storedWeaponEffects.get(a)?.length ?? 0) > 0) || this.conditionParticles.all.length > 0 || this.tauntParticles.busy > 0;
+    return actors.some((a) => !!this.unusualEffects.get(a)?.effect || !!this.weaponEffects.get(a)?.effect || (this.storedWeaponEffects.get(a)?.length ?? 0) > 0) || this.conditionParticles.all.length > 0 || this.qcParticles.busy > 0 || this.tauntParticles.busy > 0;
   }
 
   /** Runs `job` with the particle effects hidden: what measures the characters themselves (their silhouette), not the smoke round them. */
@@ -5976,6 +6142,13 @@ void main() {
   dispose() {
     this.lightGizmos.dispose();
     this.cameras.dispose();
+    this.effectGizmos?.dispose();
+    this.qcAttachmentGizmos?.dispose();
+    if (this.qcAttachmentMarker) disposeHelper(this.qcAttachmentMarker);
+    this.effectPivot.removeFromParent();
+    this.qcAttachmentPivot.removeFromParent();
+    this.restoreQcAttachmentDragPlayback();
+    this.qcParticles.dispose();
     this.finishEntityModal(false);
     for (const control of [this.entityMove,this.entityRotate,this.entityScale,this.entityView,this.entityViewMove]) control.dispose();
     this.fpsCounter.remove();

@@ -9,6 +9,17 @@ import { SOURCE_TO_VIEWER } from "../animator";
 
 const TO_SOURCE = SOURCE_TO_VIEWER.clone().invert();
 
+const handTurn = new THREE.Matrix4(), handEuler = new THREE.Euler(), handAt = new THREE.Vector3();
+export function placeByHand(cp: THREE.Matrix4, offset?: [number, number, number], rotation?: [number, number, number]) {
+  if (rotation) {
+    handAt.setFromMatrixPosition(cp);
+    cp.setPosition(0, 0, 0);
+    cp.premultiply(handTurn.makeRotationFromEuler(handEuler.set(...(rotation.map(THREE.MathUtils.degToRad) as [number, number, number]))));
+    cp.setPosition(handAt);
+  }
+  if (offset) { cp.elements[12] += offset[0]; cp.elements[13] += offset[1]; cp.elements[14] += offset[2]; }
+}
+
 /** The draws of every renderer of a simulation's systems (the sprites and ropes; the rest of the renderers submit no geometry in Source). */
 export async function buildDraws(sim: ParticleSimulation | NativeSimulation): Promise<(ParticleDraw | ParticleRopeDraw)[]> {
   const draws: (ParticleDraw | ParticleRopeDraw)[] = [];
@@ -49,6 +60,9 @@ export class ActorEffects {
 
   /** Held: the effect does not run with the clock (a picture is being taken of it as it is), though it is still drawn. */
   hold = false;
+  private readonly bases = { hat: new THREE.Matrix4(), taunt: new THREE.Matrix4() };
+  private readonly hasBase = { hat: false, taunt: false };
+  baseFrame(kind: "hat" | "taunt"): THREE.Matrix4 | null { return this.hasBase[kind] ? this.bases[kind] : null; }
 
   /** The systems emitted only while the character moves fast enough (CCaptureFlag::ManageTrailEffects: 20% of the carrier's top speed). */
   private readonly moving: { sim: NativeSimulation; speed: number; on: boolean }[] = [];
@@ -118,6 +132,11 @@ export class ActorEffects {
               if (lane.item === null && lane.attachment) bodyControlPoint(actor, model, lane.attachment, cp);
               else if (own) ownControlPoint(actor, lane.item, hat, hatModel, ownAttachment, rootBoneFallback, cp);
               else hatControlPoint(actor, lane.item, hat, hatModel, attachmentName, rootBoneFallback, cp);
+            }
+            if (lane.chosen) {
+              effect.bases[kind].copy(cp);
+              effect.hasBase[kind] = true;
+              placeByHand(cp, kind === "hat" ? settings.hatOffset : settings.tauntOffset, kind === "hat" ? settings.hatRotation : settings.tauntRotation);
             }
             return effect.world ? effect.inWorld(cp) : cp;
           },

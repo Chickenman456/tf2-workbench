@@ -40,7 +40,7 @@ import { askConfirm } from "../dock/layoutDialogs";
 import { encodeWarpaintVtf, importWarpaintFiles, listWarpaints, readWarpaintFile, removeWarpaint, writeWarpaintFile, writeZipFile } from "../api";
 import { createWarPaintUi } from "./warPaintUi";
 import { maxHealth, addCustomContent, previewInGame, cleanUpInGame, type InGameItem, type InGameWeapon } from "../api";
-import { listModels, getWeaponProfile, importEffectZip, removeCustomEffect, type ViewmodelInfo, type WeaponProfile, type UnusualEffectInfo } from "../api";
+import { listModels, getWeaponProfile, importEffectZip, removeCustomEffect, particleSystemNames, type ViewmodelInfo, type WeaponProfile, type UnusualEffectInfo } from "../api";
 import { activitySequence, clipMoves, clockSequence } from "./itemAnimations";
 import { planTauntFx, tauntSoundNames, TauntFxDriver } from "./tauntFx";
 import { sequenceEvents, soundEntries, speakConcept, classDeathSounds, voiceMenus, type AnimEvent, type SoundEntry } from "../api";
@@ -139,7 +139,7 @@ import { analyzeFace, FaceRig, type FaceLayout } from "./faceRig";
 import { DEFAULT_FOV_X, DEFAULT_POINT_LIGHT, Viewer, type CosmeticSpec, type FollowMode, type LightState, type PointLightState } from "./viewer";
 import { createLightingUi } from "./lightingUi";
 import { MAX_LIGHTS, defaultLightingRig, newRigLight, parseLightingRig, type RigLight } from "./lighting";
-import { blankUnusuals, isGenteelSmoke, loadParticleModel, parseUnusualSettings, loadUnusualCatalog as fetchUnusualCatalog, customEffectZips, type UnusualSettings } from "./particles/assets";
+import { blankUnusuals, isGenteelSmoke, loadParticleModel, parseUnusualSettings, loadUnusualCatalog as fetchUnusualCatalog, customEffectZips, type ParticleModelInfo, type UnusualSettings } from "./particles/assets";
 import { particleHelperMissing } from "./particles/native";
 import { DEFAULT_SHADOW, type ShadowParams } from "./shadowMath";
 import { parseStudio, studioAo, studioRigLights, DEFAULT_STUDIO, STUDIO_LABELS, STUDIO_ROLES, type StudioLight } from "./studioLight";
@@ -1211,8 +1211,63 @@ export function createViewTab(els: Els) {
     if (genteelRow) genteelRow.hidden = !smokes;
     if (genteelOff) genteelOff.checked = !!e?.unusuals.noGenteel;
   }
+  const offsetRows = { hat: document.getElementById("unusualHatOffset"), taunt: document.getElementById("unusualTauntOffset") };
+  let effectGizmoOn: { id: number; kind: "hat" | "taunt" } | null = null;
+  const offsetFields = new Map<"hat" | "taunt", { fields: ReturnType<typeof createTransformFields>; move: HTMLButtonElement; reset: HTMLButtonElement }>();
+  const placeKeys = (kind: "hat" | "taunt") => kind === "hat" ? ["hatOffset", "hatRotation"] as const : ["tauntOffset", "tauntRotation"] as const;
+  function setEffectPlace(e: Entity, kind: "hat" | "taunt", offset: [number, number, number], rotation: [number, number, number], apply = true) {
+    const [ko, kr] = placeKeys(kind), { [ko]: _o, [kr]: _r, ...rest } = e.unusuals;
+    e.unusuals = { ...rest, ...(offset.some((n) => n !== 0) ? { [ko]: offset } : {}), ...(rotation.some((n) => n !== 0) ? { [kr]: rotation } : {}) };
+    if (apply) void applyUnusuals(e);
+    syncOffsets();
+  }
+  function syncOffsets() {
+    const e = selected;
+    if (effectGizmoOn && (!e || e.id !== effectGizmoOn.id)) { effectGizmoOn = null; viewer?.editEffectPlacement(null); }
+    for (const kind of ["hat", "taunt"] as const) {
+      const box = offsetRows[kind];
+      if (!box) continue;
+      const on = !!e && (kind === "hat" ? !!(e.unusuals.hatEffect || e.unusuals.silver) : !!(e.unusuals.tauntEffect || e.unusuals.arctic));
+      box.hidden = !on;
+      if (!on && effectGizmoOn?.kind === kind) { effectGizmoOn = null; viewer?.editEffectPlacement(null); }
+      if (!on || !e) continue;
+      let ui = offsetFields.get(kind);
+      if (!ui) {
+        const fields = createTransformFields({
+          position: (v) => { const t = selected; if (t) setEffectPlace(t, kind, v, t.unusuals[placeKeys(kind)[1]] ?? [0, 0, 0]); },
+          rotation: (v) => { const t = selected; if (t) setEffectPlace(t, kind, t.unusuals[placeKeys(kind)[0]] ?? [0, 0, 0], v); },
+        }, { positionLabel: "Location", positionTitle: "From the game's position (X forward, Y left, Z up)", speed: { position: 0.25 } });
+        const move = document.createElement("button");
+        move.textContent = "Move in view";
+        move.title = "Drag the effect with a gizmo in the view";
+        move.onclick = () => {
+          const t = selected;
+          if (!t || !viewer) return;
+          effectGizmoOn = effectGizmoOn?.kind === kind ? null : { id: t.id, kind };
+          viewer.editEffectPlacement(effectGizmoOn ? t.actor : null, kind);
+          syncOffsets();
+        };
+        const reset = document.createElement("button");
+        reset.textContent = "Reset";
+        reset.onclick = () => { const t = selected; if (t) setEffectPlace(t, kind, [0, 0, 0], [0, 0, 0]); };
+        const buttons = document.createElement("div");
+        buttons.className = "row2";
+        buttons.append(move, reset);
+        box.replaceChildren(fields.el, buttons);
+        offsetFields.set(kind, (ui = { fields, move, reset }));
+      }
+      const [ko, kr] = placeKeys(kind);
+      ui.fields.set({ position: e.unusuals[ko] ?? [0, 0, 0], rotation: e.unusuals[kr] ?? [0, 0, 0], scale: null });
+      ui.reset.disabled = !e.unusuals[ko] && !e.unusuals[kr];
+      const active = effectGizmoOn?.kind === kind;
+      ui.move.classList.toggle("on", active);
+      ui.move.textContent = active ? "Done" : "Move in view";
+    }
+  }
   function syncPanePickers() {
     syncGenteel();
+    syncOffsets();
+    void refreshQcAttachmentLists();
     const e = selected;
     for (const kind of ["hat", "taunt"] as const) {
       const pane = panePickers[kind], clear = panePickers[`${kind}Clear`];
@@ -1223,6 +1278,204 @@ export function createViewTab(els: Els) {
       if (clear) clear.disabled = !e || !pane.value;
     }
   }
+  const qc = {
+    name: document.getElementById("qcAttachmentName") as HTMLInputElement | null,
+    target: document.getElementById("qcTarget"),
+    attachment: document.getElementById("qcAttachmentSelect") as HTMLSelectElement | null,
+    bone: document.getElementById("qcBoneSelect") as HTMLSelectElement | null,
+    x: document.getElementById("qcX") as HTMLInputElement | null,
+    y: document.getElementById("qcY") as HTMLInputElement | null,
+    z: document.getElementById("qcZ") as HTMLInputElement | null,
+    pitch: document.getElementById("qcPitch") as HTMLInputElement | null,
+    yaw: document.getElementById("qcYaw") as HTMLInputElement | null,
+    roll: document.getElementById("qcRoll") as HTMLInputElement | null,
+    resetPlacement: document.getElementById("qcResetPlacement") as HTMLButtonElement | null,
+    preview: document.getElementById("qcPreview") as HTMLTextAreaElement | null,
+    add: document.getElementById("qcAdd") as HTMLButtonElement | null,
+    copy: document.getElementById("qcCopy") as HTMLButtonElement | null,
+    clear: document.getElementById("qcClear") as HTMLButtonElement | null,
+    list: document.getElementById("qcList") as HTMLTextAreaElement | null,
+    particle: document.getElementById("qcParticleSystem") as HTMLSelectElement | null,
+    place: document.getElementById("qcMoveInView") as HTMLButtonElement | null,
+    previewParticle: document.getElementById("qcParticlePreview") as HTMLButtonElement | null,
+    particleStatus: document.getElementById("qcParticleStatus"),
+  };
+  let qcAttachments: ParticleModelInfo["attachments"] = [];
+  let qcModelKey = "";
+  let qcRefreshToken = 0;
+  const qcNumber = (input: HTMLInputElement | null) => {
+    const n = Number(input?.value);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const qcFormat = (n: number) => {
+    if (!Number.isFinite(n) || Math.abs(n) < 0.0005) n = 0;
+    return n.toFixed(2).replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
+  };
+  function qcLine() {
+    const name = qc.name?.value.trim(), bone = qc.bone?.value.trim();
+    if (!name || !bone) return "";
+    const line = `$attachment "${name}" "${bone}" ${qcFormat(qcNumber(qc.x))} ${qcFormat(qcNumber(qc.y))} ${qcFormat(qcNumber(qc.z))}`;
+    const rotation = [qc.pitch, qc.yaw, qc.roll].map((x) => qcFormat(qcNumber(x)));
+    return rotation.every((n) => n === "0") ? line : `${line} rotate ${rotation.join(" ")}`;
+  }
+  function updateQcPreview() { if (qc.preview) qc.preview.value = qcLine(); }
+  function populateQcSelect(select: HTMLSelectElement | null, values: string[], placeholder: string) {
+    if (!select) return;
+    const old = select.value;
+    select.replaceChildren(new Option(placeholder, ""), ...values.map((value) => new Option(value, value)));
+    if ([...select.options].some((option) => option.value === old)) select.value = old;
+  }
+  async function refreshQcAttachmentLists() {
+    const e = selected;
+    if (qc.target) qc.target.textContent = e ? `Editing model: ${entityTitle(e)} · ${e.cls}` : "Select a model in the Outliner to edit its attachments.";
+    const key = e ? `${e.id}|${modelPath(e)}|${e.actor.boneNames.join("\u0000")}` : "";
+    if (key === qcModelKey) return;
+    if (qcModelKey) {
+      qc.place?.classList.remove("on");
+      if (qc.place) qc.place.textContent = "Place in 3D view";
+      qc.previewParticle?.classList.remove("on");
+      if (qc.previewParticle) qc.previewParticle.textContent = "Preview particle";
+      viewer?.editQcAttachment(null);
+      viewer?.setQcParticlePreview(null, "", () => new THREE.Matrix4());
+    }
+    qcModelKey = key;
+    const token = ++qcRefreshToken;
+    qcAttachments = [];
+    const bones = e?.actor.boneNames.slice().sort((a, b) => a.localeCompare(b)) ?? [];
+    populateQcSelect(qc.bone, bones, !e ? "Select a model first" : bones.length ? "Select target bone" : "Loading model bones…");
+    qc.attachment?.replaceChildren(new Option("None — create a new attachment", ""));
+    if (!e) { updateQcPreview(); return; }
+    const model = await loadParticleModel(modelPath(e)).catch((error) => { console.error("Could not read model attachments", error); return null; });
+    if (token !== qcRefreshToken || selected !== e) return;
+    qcAttachments = model?.attachments.slice().sort((a, b) => a.name.localeCompare(b.name)) ?? [];
+    populateQcSelect(qc.attachment, qcAttachments.map((a) => a.name), "None — create a new attachment");
+    const currentBones = e.actor.boneNames.slice().sort((a, b) => a.localeCompare(b));
+    populateQcSelect(qc.bone, currentBones, currentBones.length ? "Select target bone" : "This model has no bones");
+    qcModelKey = `${e.id}|${modelPath(e)}|${e.actor.boneNames.join("\u0000")}`;
+  }
+  const qcPosition = () => [qcNumber(qc.x), qcNumber(qc.y), qcNumber(qc.z)] as [number, number, number];
+  const qcRotation = () => [qcNumber(qc.pitch), qcNumber(qc.yaw), qcNumber(qc.roll)] as [number, number, number];
+  function qcFrame(actor: Actor, bone: number) {
+    const position = qcPosition(), rotation = qcRotation().map(THREE.MathUtils.degToRad);
+    const local = new THREE.Matrix4().compose(
+      new THREE.Vector3(...position),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rotation[0], rotation[1], rotation[2], "XYZ")),
+      new THREE.Vector3(1, 1, 1),
+    );
+    return (actor.particleBoneFrame(bone) ?? new THREE.Matrix4()).multiply(local);
+  }
+  function updateQcPlacement() {
+    const e = selected, bone = qc.bone?.value ? e?.actor.boneNames.indexOf(qc.bone.value) ?? -1 : -1;
+    if (!qc.place?.classList.contains("on") || !e || bone < 0) return;
+    viewer?.editQcAttachment({ actor: e.actor, bone, position: qcPosition(), rotation: qcRotation(), onChange: (position, rotation) => {
+      [qc.x, qc.y, qc.z].forEach((input, i) => { if (input) input.value = qcFormat(position[i]); });
+      [qc.pitch, qc.yaw, qc.roll].forEach((input, i) => { if (input) input.value = qcFormat(rotation[i]); });
+      updateQcPreview();
+      updateQcParticlePreview();
+    } });
+  }
+  function updateQcParticlePreview() {
+    if (!qc.previewParticle?.classList.contains("on")) return;
+    const e = selected, bone = qc.bone?.value ? e?.actor.boneNames.indexOf(qc.bone.value) ?? -1 : -1;
+    if (!e || bone < 0 || !qc.particle?.value.trim()) {
+      viewer?.setQcParticlePreview(null, "", () => new THREE.Matrix4());
+      if (qc.particleStatus) qc.particleStatus.textContent = "Select a character and target bone.";
+      return;
+    }
+    if (qc.particleStatus) qc.particleStatus.textContent = `Previewing ${qc.particle.value.trim()} at ${qc.bone?.value ?? ""}.`;
+    viewer?.setQcParticlePreview(e.actor, qc.particle.value.trim(), () => qcFrame(e.actor, bone), (error) => {
+      if (qc.particleStatus) qc.particleStatus.textContent = `Particle preview unavailable: ${String(error)}`;
+    });
+  }
+  let qcParticleNamesLoading = false;
+  async function loadQcParticleNames() {
+    if (!qc.particle || qc.particle.options.length > 1 || qcParticleNamesLoading) return;
+    qcParticleNamesLoading = true;
+    qc.particle.replaceChildren(new Option("Loading particle systems…", ""));
+    try {
+      const systems = await particleSystemNames();
+      const entries = systems.map(([system]) => ({ value: system, label: system.toLowerCase() === "drg_pipe_smoke" ? "genteel_smoke · Genteel Smoke" : system }));
+      if (!entries.some(({ value }) => value.toLowerCase() === "drg_pipe_smoke")) entries.push({ value: "drg_pipe_smoke", label: "genteel_smoke · Genteel Smoke" });
+      entries.sort((a, b) => a.value.localeCompare(b.value));
+      qc.particle.replaceChildren(new Option("Select a particle system (optional)", ""), ...entries.map(({ label, value }) => new Option(label, value)));
+      qc.particle.value = entries.find(({ value }) => value.toLowerCase() === "drg_pipe_smoke")?.value ?? "";
+      if (!systems.length && qc.particleStatus) qc.particleStatus.textContent = "No installed particle systems were found.";
+    } catch (error) {
+      qc.particle.replaceChildren(new Option("genteel_smoke · Genteel Smoke", "drg_pipe_smoke"));
+      qc.particle.value = "drg_pipe_smoke";
+      if (qc.particleStatus) qc.particleStatus.textContent = `Could not load particle names: ${String(error)}`;
+    } finally { qcParticleNamesLoading = false; }
+  }
+  for (const input of [qc.name, qc.bone, qc.x, qc.y, qc.z, qc.pitch, qc.yaw, qc.roll]) {
+    input?.addEventListener(input === qc.bone ? "change" : "input", () => { updateQcPreview(); updateQcPlacement(); updateQcParticlePreview(); });
+  }
+  qc.resetPlacement?.addEventListener("click", () => {
+    for (const input of [qc.x, qc.y, qc.z, qc.pitch, qc.yaw, qc.roll]) if (input) input.value = "0";
+    updateQcPreview(); updateQcPlacement(); updateQcParticlePreview();
+  });
+  qc.attachment?.addEventListener("change", () => {
+    const attachment = qcAttachments.find((a) => a.name === qc.attachment?.value);
+    if (!attachment) return;
+    if (qc.name && !qc.name.value.trim()) qc.name.value = attachment.name;
+    const bone = selected?.actor.boneNames[attachment.bone];
+    if (qc.bone && bone) qc.bone.value = bone;
+    const position = new THREE.Vector3().setFromMatrixPosition(attachment.local);
+    [qc.x, qc.y, qc.z].forEach((input, i) => { if (input) input.value = qcFormat([position.x, position.y, position.z][i]); });
+    const quaternion = new THREE.Quaternion(), scale = new THREE.Vector3();
+    attachment.local.decompose(new THREE.Vector3(), quaternion, scale);
+    const rotation = new THREE.Euler().setFromQuaternion(quaternion, "XYZ");
+    [qc.pitch, qc.yaw, qc.roll].forEach((input, i) => { if (input) input.value = qcFormat([rotation.x, rotation.y, rotation.z][i] * 180 / Math.PI); });
+    updateQcPreview(); updateQcPlacement(); updateQcParticlePreview();
+  });
+  qc.add?.addEventListener("click", () => {
+    const line = qcLine();
+    if (!line) { if (qc.preview) qc.preview.value = "Enter an attachment name and target bone."; return; }
+    if (qc.list) qc.list.value = qc.list.value ? `${qc.list.value.trimEnd()}\n${line}` : line;
+  });
+  qc.copy?.addEventListener("click", async () => {
+    const text = qc.list?.value || qcLine();
+    if (!text) return;
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const area = qc.list?.value ? qc.list : qc.preview;
+      area?.select();
+      if (!document.execCommand("copy")) { if (qc.particleStatus) qc.particleStatus.textContent = "Clipboard access failed."; return; }
+      area?.setSelectionRange(0, 0);
+    }
+  });
+  qc.clear?.addEventListener("click", () => { if (qc.list) qc.list.value = ""; });
+  qc.particle?.addEventListener("focus", () => void loadQcParticleNames());
+  qc.particle?.addEventListener("change", updateQcParticlePreview);
+  qc.place?.addEventListener("click", () => {
+    const on = !qc.place?.classList.contains("on");
+    qc.place?.classList.toggle("on", on);
+    if (qc.place) qc.place.textContent = on ? "Done placing" : "Place in 3D view";
+    if (!on) viewer?.editQcAttachment(null);
+    else if (!selected || !qc.bone?.value) {
+      if (qc.particleStatus) qc.particleStatus.textContent = "Select a character and target bone first.";
+      qc.place?.classList.remove("on");
+      if (qc.place) qc.place.textContent = "Place in 3D view";
+    } else updateQcPlacement();
+  });
+  qc.previewParticle?.addEventListener("click", () => {
+    const on = !qc.previewParticle?.classList.contains("on");
+    if (!on) {
+      qc.previewParticle?.classList.remove("on");
+      if (qc.previewParticle) qc.previewParticle.textContent = "Preview particle";
+      viewer?.setQcParticlePreview(null, "", () => new THREE.Matrix4());
+      if (qc.particleStatus) qc.particleStatus.textContent = "";
+      return;
+    }
+    if (!selected || !qc.bone?.value || !qc.particle?.value.trim()) {
+      if (qc.particleStatus) qc.particleStatus.textContent = "Select a character and target bone first.";
+      return;
+    }
+    qc.previewParticle?.classList.add("on");
+    if (qc.previewParticle) qc.previewParticle.textContent = "Stop preview";
+    if (qc.particleStatus) qc.particleStatus.textContent = "Starting particle preview…";
+    updateQcParticlePreview();
+  });
+  updateQcPreview();
   function hatValue(e: Entity | null, anyHat = false): string {
     if (!e || (!anyHat && unusualHatFor !== null && e.unusuals.hatItem !== unusualHatFor)) return "";
     return e.unusuals.hatEffect ? `effect:${e.unusuals.hatEffect}` : e.unusuals.silver ? "silver" : "";
@@ -3976,6 +4229,10 @@ export function createViewTab(els: Els) {
   function ensureViewer(): Viewer {
     if (!viewer) {
       viewer = new Viewer(els.wrap, () => [models, materials]);
+      viewer.onEffectPlaced = (actor, kind, offset, rotation) => {
+        const entity = entities.find((e) => e.actor === actor);
+        if (entity) setEffectPlace(entity, kind, offset, rotation, false);
+      };
       viewer.setSelectionOutline(document.getElementById("hudOutline")?.classList.contains("on") ?? true);
       // a prop dragged out of the browser, or an entry of the Add menu, dropped on the view is put where it is dropped; while it is
       // dragged over the view a see-through ghost of it shows where that is

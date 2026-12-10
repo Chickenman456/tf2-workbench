@@ -29,6 +29,10 @@ export interface UnusualSettings {
     moving?: number }[];
   /** The Genteel Smoke (`drg_pipe_smoke`, effect 28) of the pipes, cigars and cigarettes worn is put out. */
   noGenteel?: boolean;
+  hatOffset?: [number, number, number];
+  tauntOffset?: [number, number, number];
+  hatRotation?: [number, number, number];
+  tauntRotation?: [number, number, number];
 }
 /** The pipe smoke the game's styles can put out (CEconEntity::SetParticleSystemsVisible names it): attached particle effect 28, Genteel Smoke. */
 export const isGenteelSmoke = (p: { effect?: number; system?: string }) => p.effect === 28 || p.system === "drg_pipe_smoke";
@@ -38,7 +42,15 @@ export function parseUnusualSettings(value: unknown): UnusualSettings {
   return { silver: v?.silver === true, arctic: v?.arctic === true, hatItem: Number.isInteger(v?.hatItem) ? v!.hatItem! : null,
     ...(Number.isInteger(v?.hatEffect) && v!.hatEffect! > 0 ? { hatEffect: v!.hatEffect } : {}),
     ...(Number.isInteger(v?.tauntEffect) && v!.tauntEffect! > 0 ? { tauntEffect: v!.tauntEffect } : {}),
-    ...(v?.noGenteel === true ? { noGenteel: true } : {}) };
+    ...(v?.noGenteel === true ? { noGenteel: true } : {}),
+    ...(offsetOf(v?.hatOffset) ? { hatOffset: offsetOf(v?.hatOffset)! } : {}),
+    ...(offsetOf(v?.tauntOffset) ? { tauntOffset: offsetOf(v?.tauntOffset)! } : {}),
+    ...(offsetOf(v?.hatRotation) ? { hatRotation: offsetOf(v?.hatRotation)! } : {}),
+    ...(offsetOf(v?.tauntRotation) ? { tauntRotation: offsetOf(v?.tauntRotation)! } : {}) };
+}
+export function offsetOf(v: unknown): [number, number, number] | null {
+  if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return v.some((n) => n !== 0) ? [v[0], v[1], v[2]] : null;
 }
 let catalog: Promise<UnusualEffectInfo[]> | null = null;
 let customZips: CustomEffectInfo[] = [];

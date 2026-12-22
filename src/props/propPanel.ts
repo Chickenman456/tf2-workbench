@@ -43,7 +43,7 @@ export function createPropPanel(root: HTMLElement, host: PropHost) {
   <div class="propFolders" role="tree"></div>
   <div class="propGrid"></div>
 </div>
-<div class="itemFoot"><span class="propCount dim hint"></span></div>`;
+<div class="itemFoot"><span class="propCount dim hint"></span><span class="propPath dim hint" hidden></span></div>`;
   const search = root.querySelector<HTMLInputElement>(".propSearch")!;
   const add = root.querySelector<HTMLButtonElement>(".propAdd")!;
   const gameBox = root.querySelector<HTMLButtonElement>(".propGame")!;
@@ -84,6 +84,8 @@ export function createPropPanel(root: HTMLElement, host: PropHost) {
   const folderBox = root.querySelector<HTMLElement>(".propFolders")!;
   const grid = root.querySelector<HTMLElement>(".propGrid")!;
   const count = root.querySelector<HTMLElement>(".propCount")!;
+  /** The picked model's file, where it is in the game's files (selectable, to copy). */
+  const pathLine = root.querySelector<HTMLElement>(".propPath")!;
 
   let all: PropEntry[] = [];
   /** The props of the game that is chosen (what the folders and the search work on). */
@@ -100,6 +102,9 @@ export function createPropPanel(root: HTMLElement, host: PropHost) {
   const pick = (entry: PropEntry | null) => {
     picked = entry;
     add.disabled = !entry;
+    pathLine.hidden = !entry;
+    pathLine.textContent = entry?.path ?? "";
+    pathLine.title = entry ? `${entry.path} (${gameLabel(entry.game)})` : "";
     for (const tile of grid.querySelectorAll<HTMLElement>(".propTile")) tile.classList.toggle("on", tile.dataset.path === entry?.path);
   };
 

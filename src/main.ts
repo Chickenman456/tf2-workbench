@@ -276,6 +276,7 @@ app.innerHTML = `
         <div id="unusualCatalog" class="dim hint">Loading the installed unusual catalog…</div>
       
         <div class="row2"><button id="unusualRestart">Restart effects</button></div>
+        <div id="unusualPath" class="dim hint particlePath" hidden></div>
         <div id="unusualStatus" class="dim hint" role="status"></div>
       </div>
       <div id="animPane" class="animPane">

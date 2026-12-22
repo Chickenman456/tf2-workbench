@@ -139,7 +139,7 @@ import { analyzeFace, FaceRig, type FaceLayout } from "./faceRig";
 import { DEFAULT_FOV_X, DEFAULT_POINT_LIGHT, Viewer, type CosmeticSpec, type FollowMode, type LightState, type PointLightState } from "./viewer";
 import { createLightingUi } from "./lightingUi";
 import { MAX_LIGHTS, defaultLightingRig, newRigLight, parseLightingRig, type RigLight } from "./lighting";
-import { blankUnusuals, isGenteelSmoke, loadParticleModel, parseUnusualSettings, loadUnusualCatalog as fetchUnusualCatalog, customEffectZips, type UnusualSettings } from "./particles/assets";
+import { UNUSUALS, blankUnusuals, isGenteelSmoke, loadParticleModel, parseUnusualSettings, loadUnusualCatalog as fetchUnusualCatalog, customEffectZips, type UnusualSettings } from "./particles/assets";
 import { particleHelperMissing } from "./particles/native";
 import { DEFAULT_SHADOW, type ShadowParams } from "./shadowMath";
 import { parseStudio, studioAo, studioRigLights, DEFAULT_STUDIO, STUDIO_LABELS, STUDIO_ROLES, type StudioLight } from "./studioLight";
@@ -1211,8 +1211,26 @@ export function createViewTab(els: Els) {
     if (genteelRow) genteelRow.hidden = !smokes;
     if (genteelOff) genteelOff.checked = !!e?.unusuals.noGenteel;
   }
+  /** The Particles panel's line with the file and system of each effect the character has (selectable, to copy). */
+  const panePath = document.getElementById("unusualPath");
+  function effectPath(kind: "hat" | "taunt", e: Entity): string | null {
+    const id = kind === "hat" ? e.unusuals.hatEffect : e.unusuals.tauntEffect;
+    const info = id ? unusualCatalog.find((x) => x.id === id) : null;
+    if (info) return `${info.custom ? `${info.custom}.zip: ` : ""}${info.file ? `${info.file} › ` : ""}${info.system}`;
+    const own = kind === "hat" ? (e.unusuals.silver ? UNUSUALS.silver : null) : e.unusuals.arctic ? UNUSUALS.arctic : null;
+    return own ? `${own.file} › ${own.system}` : null;
+  }
+  function syncPanePath() {
+    if (!panePath) return;
+    const e = selected;
+    const lines = e ? (["hat", "taunt"] as const).flatMap((kind) => { const p = effectPath(kind, e); return p ? [`${kind === "hat" ? "Hat" : "Taunt"}: ${p}`] : []; }) : [];
+    panePath.hidden = !lines.length;
+    panePath.textContent = lines.join("\n");
+    panePath.title = panePath.textContent;
+  }
   function syncPanePickers() {
     syncGenteel();
+    syncPanePath();
     const e = selected;
     for (const kind of ["hat", "taunt"] as const) {
       const pane = panePickers[kind], clear = panePickers[`${kind}Clear`];

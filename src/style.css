@@ -163,6 +163,8 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .swatch:hover { border-color: var(--ui-text-hi); }
 .itemFoot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .itemFoot .hint { margin: 0; }
+.propPath { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; cursor: text; }
+.particlePath { white-space: pre-line; overflow-wrap: anywhere; user-select: text; cursor: text; }
 .iconBtn { width: 26px; height: 22px; padding: 0; display: grid; place-items: center; border-radius: var(--ui-radius); }
 .iconBtn svg { width: 14px; height: 14px; fill: currentColor; }
 .iconBtn.on { border-color: var(--ui-accent-line); color: var(--fg); background: var(--ui-accent-soft); }

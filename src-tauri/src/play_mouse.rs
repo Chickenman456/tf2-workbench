@@ -27,7 +27,7 @@ fn release(capture: Option<Capture>) {
 #[cfg(windows)]
 mod win {
     use super::*;
-    use std::{ffi::c_void, mem::size_of, ptr::null, time::Duration};
+    use std::{ffi::c_void, mem::size_of, ptr::null};
     type Hwnd = *mut c_void;
     #[repr(C)] #[derive(Default, Copy, Clone)] struct Point { x: i32, y: i32 }
     #[repr(C)] struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
@@ -51,6 +51,7 @@ mod win {
         fn PeekMessageW(msg: *mut Message, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
         fn DispatchMessageW(msg: *const Message) -> isize;
         fn GetRawInputData(handle: Hwnd, command: u32, data: *mut c_void, size: *mut u32, header: u32) -> u32;
+        fn MsgWaitForMultipleObjects(count: u32, handles: *const *mut c_void, wait_all: i32, ms: u32, mask: u32) -> u32;
     }
 
     /// `previous`: a capture this one replaces, let go of by the new thread before it registers its own raw input (so the old one's
@@ -114,7 +115,9 @@ mod win {
                     }
                     DispatchMessageW(&msg);
                 }
-                std::thread::sleep(Duration::from_millis(1));
+                // (woken as soon as more input comes, not on a sleep: a 1 ms sleep lasts a whole timer tick, 15.6 ms on Windows unless
+                // something has asked for a finer one, and the motion came in lumps of that, so some frames turned twice and some not at all)
+                MsgWaitForMultipleObjects(0, null(), 0, 4, 0x04ff); // QS_ALLINPUT
             }
             ClipCursor(null());
             SetCursorPos(saved.x, saved.y);

@@ -81,8 +81,22 @@ export class JiggleBone {
   private useGoalMatrixCount = 0;
   private useJiggleBoneCount = 16;
   private fresh = true;
-  /** What it was posed as at `lastUpdate` (a second pose in the same frame gives it again). */
-  private lastOut: THREE.Matrix4 | null = null;
+  /** Its state before the step of the frame at `lastUpdate`: a later pose in the same frame takes that step again from it, with its goal. */
+  private before: { time: number; vectors: THREE.Vector3[]; numbers: number[] } | null = null;
+
+  private vectors(): THREE.Vector3[] {
+    return [this.basePos, this.baseLastPos, this.baseVel, this.baseAccel, this.tipPos, this.tipVel, this.tipAccel, this.lastLeft, this.lastBoingPos, this.boingDir, this.boingVelDir];
+  }
+  private save() {
+    this.before = { time: this.lastUpdate, vectors: this.vectors().map((v) => v.clone()), numbers: [this.lastUpdate, this.boingSpeed, this.boingTime, this.useGoalMatrixCount, this.useJiggleBoneCount] };
+  }
+  private restore(b: { vectors: THREE.Vector3[]; numbers: number[] }) {
+    this.vectors().forEach((v, i) => v.copy(b.vectors[i]));
+    [this.lastUpdate, this.boingSpeed, this.boingTime, this.useGoalMatrixCount, this.useJiggleBoneCount] = b.numbers;
+  }
+
+  /** The time of the frame its last step was for. */
+  private stepTime = Number.NaN;
 
   readonly params: JiggleParams;
 
@@ -122,10 +136,14 @@ export class JiggleBone {
     if (this.fresh) {
       this.init(time, goalBase, goalTip);
       this.fresh = false;
-    } else if (time === this.lastUpdate && this.lastOut) {
-      // (posed again in the same frame: as it was posed, where the goal is now; the game sets a model's bones up once a frame)
-      return this.params.flags & HAS_BASE_SPRING ? this.lastOut.clone() : this.lastOut.clone().setPosition(goalBase);
+    } else if (this.before && time === this.stepTime) {
+      // (posed again in the same frame, the character moved since, say: the frame's one step taken again, from where it was before it,
+      // towards the goal of now; the game sets a model's bones up once a frame, after it has moved)
+      this.restore(this.before);
+    } else {
+      this.save();
     }
+    this.stepTime = time;
     // Frames were skipped since the last update (disabled and re-enabled): start over.
     if (time - this.lastUpdate > 0.5) this.init(time, goalBase, goalTip);
     if (this.lastLeft.lengthSq() === 0) this.lastLeft.copy(goalLeft);
@@ -147,7 +165,7 @@ export class JiggleBone {
       useGoal = false;
     }
     if (tooShort) dt = 0.001;
-    else if (useGoal) { this.lastOut = null; return goal.clone(); }
+    else if (useGoal) return goal.clone();
     this.lastUpdate = time;
 
     // Everything below writes into `out`, starting from the goal orientation.
@@ -279,7 +297,6 @@ export class JiggleBone {
     } else if (!flex) {
       out.copy(goal);
     }
-    this.lastOut = out.clone();
     return out;
   }
 

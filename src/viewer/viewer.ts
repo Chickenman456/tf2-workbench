@@ -1251,6 +1251,8 @@ void main() {
     this.resize();
     let fpsStart = performance.now(), fpsFrames = 0, cacheUpdated = 0;
     const frame = (now: number, dt: number) => {
+      // (one moment for the whole frame: the jiggle bones step once a frame, at this time, as the game sets bones up once a frame)
+      Actor.frameTime = now / 1000;
       this.cameras.update();
       this.lightGizmos.poll();
       this.updateBoneGizmo();

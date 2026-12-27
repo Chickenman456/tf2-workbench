@@ -81,6 +81,8 @@ export class JiggleBone {
   private useGoalMatrixCount = 0;
   private useJiggleBoneCount = 16;
   private fresh = true;
+  /** What it was posed as at `lastUpdate` (a second pose in the same frame gives it again). */
+  private lastOut: THREE.Matrix4 | null = null;
 
   readonly params: JiggleParams;
 
@@ -120,6 +122,9 @@ export class JiggleBone {
     if (this.fresh) {
       this.init(time, goalBase, goalTip);
       this.fresh = false;
+    } else if (time === this.lastUpdate && this.lastOut) {
+      // (posed again in the same frame: as it was posed, where the goal is now; the game sets a model's bones up once a frame)
+      return this.params.flags & HAS_BASE_SPRING ? this.lastOut.clone() : this.lastOut.clone().setPosition(goalBase);
     }
     // Frames were skipped since the last update (disabled and re-enabled): start over.
     if (time - this.lastUpdate > 0.5) this.init(time, goalBase, goalTip);
@@ -142,7 +147,7 @@ export class JiggleBone {
       useGoal = false;
     }
     if (tooShort) dt = 0.001;
-    else if (useGoal) return goal.clone();
+    else if (useGoal) { this.lastOut = null; return goal.clone(); }
     this.lastUpdate = time;
 
     // Everything below writes into `out`, starting from the goal orientation.
@@ -274,6 +279,7 @@ export class JiggleBone {
     } else if (!flex) {
       out.copy(goal);
     }
+    this.lastOut = out.clone();
     return out;
   }
 

@@ -246,6 +246,12 @@ export function doveAt(f: DoveFlight, t: number): { x: number; y: number; z: num
 }
 
 export class Actor {
+  /**
+   * The time of the frame being drawn (seconds), set by the viewer once a frame: every pose of the frame steps the jiggle bones at this
+   * one moment (a second pose in the same frame does not step them again). Null: the clock of each call.
+   */
+  static frameTime: number | null = null;
+
   readonly playback = new Playback();
   /** Placement of the character in the scene (viewer space). */
   readonly offset = new THREE.Vector3();
@@ -2647,7 +2653,7 @@ export class Actor {
     if (!this.rig) return;
     const classWorld = this.rig.boneWorld;
     const jiggleOn = this.ctx.jiggle();
-    const now = performance.now() / 1000;
+    const now = Actor.frameTime ?? performance.now() / 1000;
     for (const c of this.cosmetics) {
       const world = c.rig.boneWorld;
       for (let i = 0; i < world.length; i++) {

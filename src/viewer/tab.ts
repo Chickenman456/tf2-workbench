@@ -16454,8 +16454,21 @@ export function createViewTab(els: Els) {
     // every frame: the eye for its reflections, the characters' shadow on its floors, and (now and then) its light where each stands
     let lightAsked = 0;
     const lightAt = new Map<Actor, THREE.Vector3>();
+    /** Each character's light from the map as the map has it, before the exposure: put on again, at the exposure of now, as it adapts. */
+    const rawLight = new Map<Actor, { cube: THREE.Vector3[]; keyDir: THREE.Vector3 | null; keyColor: THREE.Vector3 }>();
+    let lightExposure = 0;
+    const lightCharacters = () => {
+      const v = viewer;
+      if (!v) return;
+      lightExposure = map.exposure;
+      for (const [actor, raw] of rawLight) {
+        const light = { cube: raw.cube.map((c) => c.clone().multiplyScalar(map.exposure)), keyDir: raw.keyDir, keyColor: raw.keyColor.clone().multiplyScalar(map.exposure) };
+        v.setActorWorldLight(actor, light);
+        if (actor === (selected?.actor ?? rawLight.keys().next().value)) v.setWorldLight(light);
+      }
+    };
     // the game's auto exposure, from the pictures drawn (a few times a second); the characters' light is asked again when it has moved
-    let measured = 0, litExposure = 0, doorsAt = 0;
+    let measured = 0, doorsAt = 0;
     v.onWorldFrame = (camera, shadows) => {
       if (worldMap !== map || isPromoTab(activeTab)) { eyeUnderwater(null); return; }
       const t = performance.now();
@@ -16471,7 +16484,8 @@ export function createViewTab(els: Els) {
         const lum = v.measureLuminance();
         if (lum && map.adaptExposure(lum, measured ? (t - measured) / 1000 : 0.1)) v.setSkyExposure(map.skyExposure);
         measured = t;
-        if (litExposure && Math.abs(map.exposure / litExposure - 1) > 0.05) lightAt.clear();
+        // (the characters' light follows the exposure as it adapts, as the map's does, not in steps when it is asked for again)
+        if (map.exposure !== lightExposure) lightCharacters();
       }
       map.setEye(camera);
       // the eye under the map's water: its overlay, the sound muffled, the underwater ambience
@@ -16501,7 +16515,6 @@ export function createViewTab(els: Els) {
       if (!asked.length) return;
       lightAsked = now;
       for (const { actor, at } of asked) lightAt.set(actor, at);
-      litExposure = map.exposure;
       void mapLightAt(name, asked.map(({ at }) => { const p = map.toMap(at); return [p.x, p.y, p.z] as [number, number, number]; })).then((r) => {
         if (worldMap !== map || !r) return;
         // the map's cube faces (+X -X +Y -Y +Z -Z, z up) as the view's (+X -X +Y -Y +Z -Z, y up)
@@ -16509,14 +16522,13 @@ export function createViewTab(els: Els) {
         asked.forEach(({ actor }, k) => {
           const at = r[k];
           if (!at) return;
-          const cube = order.map((i) => new THREE.Vector3(...(at.cube[i] ?? [0, 0, 0])).multiplyScalar(map.exposure));
+          const cube = order.map((i) => new THREE.Vector3(...(at.cube[i] ?? [0, 0, 0])));
           const keyDir = at.key ? MapScene.toView(at.key.dir).normalize() : null;
-          const keyColor = at.key ? new THREE.Vector3(...at.key.color).multiplyScalar(map.exposure) : new THREE.Vector3();
-          const light = { cube, keyDir, keyColor };
-          v.setActorWorldLight(actor, light);
-          // (and the light of what is not a character, the selected one's)
-          if (actor === (selected?.actor ?? asked[0].actor)) v.setWorldLight(light);
+          const keyColor = at.key ? new THREE.Vector3(...at.key.color) : new THREE.Vector3();
+          rawLight.set(actor, { cube, keyDir, keyColor });
         });
+        // (and the light of what is not a character, the selected one's)
+        lightCharacters();
       }).catch(() => undefined);
     };
     mapStatus = "loading";

@@ -1992,11 +1992,22 @@ export class PlayController {
    * Shows the character as it was a little before now (by about how long a pose takes to come back): its place and pose blended between the
    * two worked out around that moment, so it moves at an even pace whatever the engine side's timing.
    */
+  private presented = 0;
+  private starved = 0;
+  /** For the frame stats: how late the third-person pose is, and how often it had no newer pose to show since the last call. */
+  poseStats(): string {
+    const out = `pose ${this.latency.toFixed(0)} ms late, held ${this.presented ? Math.round((this.starved / this.presented) * 100) : 0}% of frames`;
+    this.presented = this.starved = 0;
+    return out;
+  }
   private present(now: number) {
     if (!this.running || this.taunting || this.host.isDamaged?.() || !this.shown.length) return;
     const delay = Math.min(Math.max(this.latency + 8, 12), 80);
     const at = now - delay;
     const list = this.shown;
+    // (for the frame stats: the moment shown is past the newest pose there is, which is then held)
+    this.presented++;
+    if (at > list[list.length - 1].t) this.starved++;
     let i = list.length - 1;
     while (i > 0 && list[i].t > at) i--;
     const a = list[i];

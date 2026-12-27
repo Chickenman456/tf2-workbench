@@ -1330,6 +1330,7 @@ void main() {
       else if (!this.cameras.active) this.controls.update();
       this.fitNearPlane();
       this.updateViewmodel(dt);
+      this.recordFrameStats(now);
       // (the weapons' effects after the camera and the viewmodel have moved: a muzzle flash is drawn on the muzzle as it is this frame, not
       // the last, which while walking left it behind)
       for (const effect of this.weaponEffectList()) effect.step(dt,this.camera);
@@ -1463,6 +1464,55 @@ void main() {
     }
     this.renderer.domElement.parentElement?.append(el);
     this.frameError = { key: text, el };
+  }
+
+  /** Shows the frame stats readout over the view. */
+  frameStatsOn = false;
+  /** More lines for the readout (Play mode's pose timing). */
+  frameStatsExtra: () => string = () => "";
+  private frameStatsEl: HTMLDivElement | null = null;
+  private frameSamples: { dt: number; turn: number; move: number }[] = [];
+  private statPrev: { t: number; dir: THREE.Vector3; pos: THREE.Vector3 } | null = null;
+  private statShownAt = 0;
+  /** Keeps each frame's time and how far the view turned and moved in it, and shows them twice a second. */
+  private recordFrameStats(now: number) {
+    if (!this.frameStatsOn) {
+      if (this.frameStatsEl) { this.frameStatsEl.remove(); this.frameStatsEl = null; this.statPrev = null; this.frameSamples.length = 0; }
+      return;
+    }
+    const dir = this.camera.getWorldDirection(new THREE.Vector3()), pos = this.camera.getWorldPosition(new THREE.Vector3());
+    const p = this.statPrev;
+    if (p && now > p.t) {
+      const dt = (now - p.t) / 1000;
+      this.frameSamples.push({ dt, turn: (dir.angleTo(p.dir) * 180) / Math.PI / dt, move: pos.distanceTo(p.pos) / dt });
+    }
+    this.statPrev = { t: now, dir, pos };
+    if (now - this.statShownAt < 500) return;
+    this.statShownAt = now;
+    if (!this.frameStatsEl) {
+      const el = (this.frameStatsEl = document.createElement("div"));
+      el.style.cssText = "position:absolute;left:8px;top:8px;z-index:5;pointer-events:none;font:12px/1.4 monospace;color:#fff;background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px;white-space:pre";
+      this.renderer.domElement.parentElement?.append(el);
+    }
+    const s = this.frameSamples.splice(0);
+    if (!s.length) return;
+    const mean = (f: (x: (typeof s)[number]) => number) => s.reduce((a, x) => a + f(x), 0) / s.length;
+    // (how uneven: the mean change from one frame to the next, against the mean)
+    const uneven = (f: (x: (typeof s)[number]) => number) => {
+      const m = mean(f);
+      if (s.length < 2 || m < 1e-3) return 0;
+      let d = 0;
+      for (let i = 1; i < s.length; i++) d += Math.abs(f(s[i]) - f(s[i - 1]));
+      return Math.round(((d / (s.length - 1)) / m) * 100);
+    };
+    const dt = mean((x) => x.dt);
+    const extra = this.frameStatsExtra();
+    this.frameStatsEl.textContent = [
+      `${(1 / dt).toFixed(0)} fps, ${(dt * 1000).toFixed(1)} ms (longest ${(Math.max(...s.map((x) => x.dt)) * 1000).toFixed(1)}, frame-to-frame ${uneven((x) => x.dt)}%)`,
+      `turn ${mean((x) => x.turn).toFixed(0)} deg/s, uneven ${uneven((x) => x.turn)}%`,
+      `move ${mean((x) => x.move).toFixed(0)} u/s, uneven ${uneven((x) => x.move)}%`,
+      ...(extra ? [extra] : []),
+    ].join("\n");
   }
 
   // --- characters ---------------------------------------------------------------------------------------------

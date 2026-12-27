@@ -7602,12 +7602,13 @@ export function createViewTab(els: Els) {
   /** The map's settings that differ from the game's, as a scene saves them (undefined: none). */
   function mapSettingsSaved(): Partial<MapSettings> | undefined {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(mapSettings)) if (JSON.stringify(v) !== JSON.stringify(DEFAULT_MAP_SETTINGS[k as keyof MapSettings])) out[k] = v;
+    for (const [k, v] of Object.entries(mapSettings)) if (k !== "frameStats" && JSON.stringify(v) !== JSON.stringify(DEFAULT_MAP_SETTINGS[k as keyof MapSettings])) out[k] = v;
     return Object.keys(out).length ? (out as Partial<MapSettings>) : undefined;
   }
   /** Gives the map and the view the map's settings (again once the map has loaded). */
   function applyMapSettings() {
     const v = viewer, map = worldMap, s = mapSettings;
+    if (v) { v.frameStatsOn = s.frameStats; v.frameStatsExtra = () => play?.poseStats() ?? ""; }
     // (a map not lit by its baked light does not light the characters either: the scene's lights do, the map's and theirs alike)
     if (v) {
       v.mapLight = s.characters !== "own";

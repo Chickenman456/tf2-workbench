@@ -49,9 +49,11 @@ export interface MapSettings {
   soldierStatue: boolean;
   /** The map's ambient sounds (its ambient_generics and soundscapes), as in the game (off: none). */
   ambientSounds: boolean;
+  /** A readout of the frames over the view (frame rate, frame times, how evenly the view turns and moves); not saved with the scene. */
+  frameStats: boolean;
 }
 
-export const DEFAULT_MAP_SETTINGS: MapSettings = { world: "baked", unlitBrightness: 1, characters: "map", lightScale: 1, exposure: 1, fog: "map", fogController: null, customFog: null, doors: "auto", pyroland: false, pyrolandForce: false, pyroBorder: true, propFade: true, propVis: true, worldVis: true, colorCorrection: true, soldierStatue: false, ambientSounds: true };
+export const DEFAULT_MAP_SETTINGS: MapSettings = { world: "baked", unlitBrightness: 1, characters: "map", lightScale: 1, exposure: 1, fog: "map", fogController: null, customFog: null, doors: "auto", pyroland: false, pyrolandForce: false, pyroBorder: true, propFade: true, propVis: true, worldVis: true, colorCorrection: true, soldierStatue: false, ambientSounds: true, frameStats: false };
 
 /** What the panel shows of the map in the scene (null: none). */
 export interface MapPanelInfo {
@@ -298,6 +300,7 @@ export function createMapPanel(host: {
 
   const ccRow = chips("Colour correction", "The map's colour correction (its color_correction entities: the colour lookups it grades the picture with, weighed by how near the view is), as in the game", [["on", "On", "As the game: the picture graded by the map's colour correction"], ["off", "Off", "The picture as rendered, ungraded"]], (s) => (s.colorCorrection ? "on" : "off"), (s, v) => (s.colorCorrection = v === "on"));
   const soundsRow = chips("Ambient sounds", "The map's ambient sounds (its ambient_generics and its soundscapes), as in the game", [["on", "On", "As the game: the map's ambient sounds play"], ["off", "Off", "No ambient sounds"]], (s) => (s.ambientSounds ? "on" : "off"), (s, v) => (s.ambientSounds = v === "on"));
+  const statsRow = chips("Frame stats", "A readout over the view: the frame rate, the longest frame, and how evenly the view turns and moves from one frame to the next", [["on", "On", "The readout shown"], ["off", "Off", "No readout"]], (s) => (s.frameStats ? "on" : "off"), (s, v) => (s.frameStats = v === "on"));
   const statueRow = chips("Soldier statue", "The statue of the Soldier the game puts up on its own maps in the Soldier's holiday, in memory of Rick May, his voice (he speaks to a player standing still near him). Only on the maps the game puts it on", [["on", "On", "The statue put up where the game puts it"], ["off", "Off", "No statue (as the game the rest of the year)"]], (s) => (s.soldierStatue ? "on" : "off"), (s, v) => (s.soldierStatue = v === "on"));
   const worldVisRow = chips("Brush visibility", "The map's brush faces (walls, floors, terrain) are drawn only where its visibility data (its PVS) says the view can see them, and only in the areas seen through its area portals (a closed door's, a window's past its fade distance, or one off the screen shuts what is behind it), as in the game (from outside the map, all of them are)", [["on", "PVS", "As the game: only the faces in the parts of the map visible from the view"], ["off", "All", "Every face drawn, wherever the view is"]], (s) => (s.worldVis ? "on" : "off"), (s, v) => (s.worldVis = v === "on"));
 
@@ -327,7 +330,7 @@ export function createMapPanel(host: {
     head,
     worldRow, sub(exposureRow, brightnessRow), ...otherLightRows,
     make("div", "mapGap"),
-    fogMode, sub(controllerRow, ...fogRows), doorsRow, propFadeRow, propVisRow, worldVisRow, ccRow, soundsRow,
+    fogMode, sub(controllerRow, ...fogRows), doorsRow, propFadeRow, propVisRow, worldVisRow, ccRow, soundsRow, statsRow,
     make("div", "mapGap"),
     statueRow,
     spawnGap, spawnRow, spawnButtonsRow,

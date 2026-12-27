@@ -512,6 +512,8 @@ struct StyleJson<'a> {
     held_groups: &'a std::collections::BTreeMap<String, i32>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     no_smoke: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    no_coin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     extra_models: Option<&'a [String]>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -799,7 +801,7 @@ fn item_json(i: &source_formats::items::Item) -> ItemJson<'_> {
         styles: i
             .styles
             .iter()
-            .map(|s| StyleJson { name: &s.name, model: s.model.as_deref(), per_class: &s.per_class, skin_red: s.skin_red, skin_blu: s.skin_blu, image: s.image.as_deref(), bodygroups: &s.bodygroups, held_body: s.held_body, held_groups: &s.held_groups, no_smoke: s.no_smoke, extra_models: s.extra_models.as_deref(), banner: s.banner.as_ref().map(|b| BannerJson { model: &b.model, sequence: &b.sequence }) })
+            .map(|s| StyleJson { name: &s.name, model: s.model.as_deref(), per_class: &s.per_class, skin_red: s.skin_red, skin_blu: s.skin_blu, image: s.image.as_deref(), bodygroups: &s.bodygroups, held_body: s.held_body, held_groups: &s.held_groups, no_smoke: s.no_smoke, no_coin: s.no_coin, extra_models: s.extra_models.as_deref(), banner: s.banner.as_ref().map(|b| BannerJson { model: &b.model, sequence: &b.sequence }) })
             .collect(),
     }
 }

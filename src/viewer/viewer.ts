@@ -1706,14 +1706,16 @@ void main() {
   /** The followed character in first person, whose eyes the viewmodel is at (null: none). */
   get firstPersonActor(): Actor | null { return this.followed?.mode === "first" ? this.followed.actor : null; }
   private bobTime = 0;
+  private bobSpeed = 0;
   /**
-   * The viewmodel's walking bob, as TF2's weapons make it (CTFWeaponBase::CalcViewmodelBob, the HL2 one: a cycle of 0.45 s at full speed,
-   * half of it up, the bob growing with the speed up to 320; AddViewmodelBob: 40% of it forward, 10% up, rolled, pitched and turned by it
+   * The viewmodel's walking bob, as TF2's weapons make it (CalcViewModelBobHelper: a cycle of cl_bobcycle 0.8 s at full speed, cl_bobup
+   * half of it up, the bob growing with the speed up to 320, the speed changing by at most 320 / s; AddViewmodelBob: 40% of it forward, 10% up, rolled, pitched and turned by it
    * and slid sideways by the lateral bob). In the view's space.
    */
   private viewmodelBob(dt: number, speed: number): THREE.Matrix4 {
-    const CYCLE = 0.45, UP = 0.5;
-    speed = THREE.MathUtils.clamp(speed, 0, 320);
+    const CYCLE = 0.8, UP = 0.5;
+    speed = THREE.MathUtils.clamp(speed, this.bobSpeed - dt * 320, this.bobSpeed + dt * 320);
+    speed = this.bobSpeed = THREE.MathUtils.clamp(speed, 0, 320);
     this.bobTime += dt * (speed / 320);
     const t = this.bobTime;
     const phase = (c: number) => (c < UP ? (Math.PI * c) / UP : Math.PI + (Math.PI * (c - UP)) / (1 - UP));

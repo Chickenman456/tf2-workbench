@@ -43,6 +43,8 @@ export interface UnusualSettings {
 }
 /** The pipe smoke the game's styles can put out (CEconEntity::SetParticleSystemsVisible names it): attached particle effect 28, Genteel Smoke. */
 export const isGenteelSmoke = (p: { effect?: number; system?: string }) => p.effect === 28 || p.system === "drg_pipe_smoke";
+/** The spinning coins (attached particle effect 406, coin_spin): put out by a style with use_coin_particle_effect 0. */
+export const isCoinSpin = (p: { effect?: number; system?: string }) => p.effect === 406 || p.system === "coin_spin";
 export const blankUnusuals = (): UnusualSettings => ({ silver: false, arctic: false, hatItem: null });
 export function parseUnusualSettings(value: unknown): UnusualSettings {
   const v = value as Partial<UnusualSettings> | null;

@@ -328,6 +328,8 @@ export interface ItemStyleInfo {
   heldGroups?: Record<string, number>;
   /** The style puts out the item's pipe smoke (use_smoke_particle_effect 0). */
   noSmoke?: boolean;
+  /** The style puts out the item's spinning coins (use_coin_particle_effect 0). */
+  noCoin?: boolean;
   /** The models that go with the item in this style in place of its own (the B.A.S.E. Jumper open: its open pack). */
   extraModels?: string[];
   /** A model put up on the wearer's back in this style (C_TFBuffBanner at bip_spine_3), playing its sequence: a banner's flag, a parachute. */

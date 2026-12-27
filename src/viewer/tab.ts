@@ -160,7 +160,7 @@ import { analyzeFace, FaceRig, type FaceLayout } from "./faceRig";
 import { DEFAULT_FOV_X, DEFAULT_POINT_LIGHT, Viewer, isBuildingActor, type CosmeticSpec, type FollowMode, type LightState, type PointLightState } from "./viewer";
 import { createLightingUi } from "./lightingUi";
 import { MAX_LIGHTS, defaultLightingRig, newRigLight, parseLightingRig, type RigLight } from "./lighting";
-import { blankUnusuals, isGenteelSmoke, loadParticleModel, parseUnusualSettings, loadUnusualCatalog as fetchUnusualCatalog, customEffectZips, type UnusualSettings } from "./particles/assets";
+import { blankUnusuals, isGenteelSmoke, isCoinSpin, loadParticleModel, parseUnusualSettings, loadUnusualCatalog as fetchUnusualCatalog, customEffectZips, type UnusualSettings } from "./particles/assets";
 import { particleHelperMissing } from "./particles/native";
 import { DEFAULT_SHADOW, type ShadowParams } from "./shadowMath";
 import { parseStudio, studioAo, studioRigLights, DEFAULT_STUDIO, STUDIO_LABELS, STUDIO_ROLES, type StudioLight } from "./studioLight";
@@ -1850,7 +1850,9 @@ export function createViewTab(els: Els) {
     // (the pipe smoke, Genteel Smoke: not shown on a style that puts it out (use_smoke_particle_effect 0, as CEconEntity::SetParticleSystemsVisible),
     // nor on any item when the Particles panel's switch has it off)
     const smokeOut = (x: Equipped) => !!e.unusuals.noGenteel || !!x.item.styles[x.style]?.noSmoke;
-    const ownOf = (x: Equipped) => (x.item.particles ?? []).filter((p) => !(isGenteelSmoke(p) && smokeOut(x))).map((p) => ({ item: x.item.id, ...p }));
+    // (and a style's coins, the same way: use_coin_particle_effect 0 puts out its coin_spin)
+    const coinOut = (x: Equipped) => !!x.item.styles[x.style]?.noCoin;
+    const ownOf = (x: Equipped) => (x.item.particles ?? []).filter((p) => !(isGenteelSmoke(p) && smokeOut(x)) && !(isCoinSpin(p) && coinOut(x))).map((p) => ({ item: x.item.id, ...p }));
     // (the held weapon's own too, while it is in the hands: the Spy-cicle's mist)
     const heldOwn = e.held && !e.weaponHidden && e.actor.particleCosmetic(e.held.id) ? ownOf({ item: e.held, paint: null, style: e.weaponStyles?.get(e.held.id) ?? 0 }).map((x) => ({ ...x, held: true })) : [];
     // a carried flag's papers (CCaptureFlag::ManageTrailEffects: its flag_paper at the flag's origin, the class's flag attachment, while the

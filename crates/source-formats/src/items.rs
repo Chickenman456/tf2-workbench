@@ -40,6 +40,9 @@ pub struct ItemStyle {
     /// The style puts out the item's pipe smoke (`use_smoke_particle_effect` 0: the `drg_pipe_smoke` of its particle effects is not
     /// shown, as CEconEntity::SetParticleSystemsVisible leaves it out).
     pub no_smoke: bool,
+    /// The style puts out the item's spinning coins (`use_coin_particle_effect` 0: its `coin_spin` is not drawn, as
+    /// CEconEntity::SetParticleSystemsVisible: the Hat of Undeniable Wealth and Respect's styles but the Treasure Hat's).
+    pub no_coin: bool,
     /// The models that go with the item in this style in place of its own `extra_models` (the B.A.S.E. Jumper open: its open pack).
     pub extra_models: Option<Vec<String>>,
     /// A model put up on the wearer's back in this style, as the game's C_TFBuffBanner (AttachEntityToBone at `bip_spine_3`), playing
@@ -566,6 +569,7 @@ fn parse_styles(nodes: &[Node], names: &HashMap<String, String>) -> Vec<ItemStyl
                 held_groups: BTreeMap::new(),
                 // (UseSmokeParticleEffect: `use_smoke_particle_effect`, true unless set, read as KeyValues' GetBool reads it)
                 no_smoke: get_str(s, "use_smoke_particle_effect").is_some_and(|v| v.trim().parse::<f64>().map(|n| n == 0.0).unwrap_or(false)),
+                no_coin: get_str(s, "use_coin_particle_effect").is_some_and(|v| v.trim().parse::<f64>().map(|n| n == 0.0).unwrap_or(false)),
                 extra_models: None,
                 banner: None,
             }
@@ -579,7 +583,7 @@ fn parse_styles(nodes: &[Node], names: &HashMap<String, String>) -> Vec<ItemStyl
 fn extra_styles(nodes: &[Node], mut styles: Vec<ItemStyle>) -> Vec<ItemStyle> {
     let class = get_str(nodes, "item_class").unwrap_or("");
     let model = get_str(nodes, "model_player").unwrap_or("").replace('\\', "/").to_ascii_lowercase();
-    let plain = |name: &str| ItemStyle { name: name.to_string(), model: None, per_class: BTreeMap::new(), skin_red: None, skin_blu: None, image: None, bodygroups: BTreeMap::new(), held_body: None, held_groups: BTreeMap::new(), no_smoke: false, extra_models: None, banner: None };
+    let plain = |name: &str| ItemStyle { name: name.to_string(), model: None, per_class: BTreeMap::new(), skin_red: None, skin_blu: None, image: None, bodygroups: BTreeMap::new(), held_body: None, held_groups: BTreeMap::new(), no_smoke: false, no_coin: false, extra_models: None, banner: None };
     if styles.is_empty() && class == "tf_weapon_breakable_sign" {
         styles = vec![ItemStyle { held_body: Some(0), ..plain("Whole") }, ItemStyle { held_body: Some(1), ..plain("Broken") }];
     }
@@ -634,7 +638,7 @@ fn canteen_styles() -> Vec<ItemStyle> {
     ["Default", "Charged"]
         .into_iter()
         .enumerate()
-        .map(|(k, name)| ItemStyle { name: name.to_string(), model: None, per_class: BTreeMap::new(), skin_red: Some(k as i32), skin_blu: Some(k as i32), image: None, bodygroups: BTreeMap::new(), held_body: None, held_groups: BTreeMap::new(), no_smoke: false, extra_models: None, banner: None })
+        .map(|(k, name)| ItemStyle { name: name.to_string(), model: None, per_class: BTreeMap::new(), skin_red: Some(k as i32), skin_blu: Some(k as i32), image: None, bodygroups: BTreeMap::new(), held_body: None, held_groups: BTreeMap::new(), no_smoke: false, no_coin: false, extra_models: None, banner: None })
         .collect()
 }
 

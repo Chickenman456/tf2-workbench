@@ -54,6 +54,12 @@ const IS_BOING = 0x80;
 /** `cl_jiggle_bone_framerate_cutoff`: below this frame rate the goal matrix is used instead. */
 const FRAMERATE_CUTOFF = 20;
 
+/** The shortest distance between two angles (radians). */
+function angleDistance(a: number, b: number): number {
+  const d = Math.abs(a - b) % (2 * Math.PI);
+  return d > Math.PI ? 2 * Math.PI - d : d;
+}
+
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 /** Per-bone simulation state (`JiggleData`). */
@@ -176,16 +182,15 @@ export class JiggleBone {
         if (info.flags & HAS_YAW_CONSTRAINT) {
           const yawError = Math.atan2(localAlong.x, localAlong.z);
           let yaw: number | null = null;
-          if (yawError < info.minYaw) yaw = info.minYaw;
-          else if (yawError > info.maxYaw) yaw = info.maxYaw;
+          if (yawError < info.minYaw || yawError > info.maxYaw) yaw = angleDistance(yawError, info.minYaw) < angleDistance(yawError, info.maxYaw) ? info.minYaw : info.maxYaw;
           if (yaw !== null) {
             const [sy, cy] = [Math.sin(yaw), Math.cos(yaw)];
             const limitLeft = goalLeft.clone().multiplyScalar(cy).addScaledVector(goalForward, -sy);
             const limitForward = goalLeft.clone().multiplyScalar(sy).addScaledVector(goalForward, cy);
             const limitUp = goalUp;
             const la = V(limitLeft.dot(along), limitUp.dot(along), limitForward.dot(along));
-            // clip to the limit plane
-            this.tipPos.copy(goalBase).addScaledVector(limitUp, la.y).addScaledVector(limitForward, la.z);
+            // clip to the limit plane, the tip kept on the limit's side
+            this.tipPos.copy(goalBase).addScaledVector(limitUp, la.y).addScaledVector(limitForward, Math.hypot(la.x, la.z));
             this.tipVel.set(0, 0, 0);
             along = this.tipPos.clone().sub(goalBase);
             localAlong = V(along.dot(goalLeft), along.dot(goalUp), along.dot(goalForward));
@@ -195,15 +200,14 @@ export class JiggleBone {
         if (info.flags & HAS_PITCH_CONSTRAINT) {
           const pitchError = Math.atan2(localAlong.y, localAlong.z);
           let pitch: number | null = null;
-          if (pitchError < info.minPitch) pitch = info.minPitch;
-          else if (pitchError > info.maxPitch) pitch = info.maxPitch;
+          if (pitchError < info.minPitch || pitchError > info.maxPitch) pitch = angleDistance(pitchError, info.minPitch) < angleDistance(pitchError, info.maxPitch) ? info.minPitch : info.maxPitch;
           if (pitch !== null) {
             const [sp, cp] = [Math.sin(pitch), Math.cos(pitch)];
             const limitLeft = goalLeft;
             const limitUp = goalUp.clone().multiplyScalar(cp).addScaledVector(goalForward, -sp);
             const limitForward = goalUp.clone().multiplyScalar(sp).addScaledVector(goalForward, cp);
             const la = V(limitLeft.dot(along), limitUp.dot(along), limitForward.dot(along));
-            this.tipPos.copy(goalBase).addScaledVector(limitLeft, la.x).addScaledVector(limitForward, la.z);
+            this.tipPos.copy(goalBase).addScaledVector(limitLeft, la.x).addScaledVector(limitForward, Math.hypot(la.y, la.z));
             this.tipVel.set(0, 0, 0);
           }
         }

@@ -341,6 +341,8 @@ export interface ItemInfo {
   baseItem?: boolean;
   /** A weapon that is worn, not held (the Demoman's shields, the Razorback, the Gunboats): it goes on besides the held weapon. */
   worn?: boolean;
+  /** A weapon a critical hit breaks (CTFBreakableMelee: the bottles, the Neon Annihilator): its second style is Broken. */
+  breakable?: boolean;
   /** A spellbook (tf_weapon_spellbook): the action key casts from it (the throw and the cast line). */
   spellbook?: boolean;
   /** Pose parameters the item sets while held (`r_hand_grip: 16`), by lowercase name, in the parameter's own units. */

@@ -577,14 +577,14 @@ fn parse_styles(nodes: &[Node], names: &HashMap<String, String>) -> Vec<ItemStyl
         .collect()
 }
 
-/// Styles the game shows without the schema listing them: the Neon Annihilator's sign whole or broken (its "broken" body group, switched
-/// on a hit), the MvM Power Up Canteen filled with each power-up (CTFPowerupBottle's model for each) and the other canteens' two skins, the ConTracker's styles named
+/// Styles the game shows without the schema listing them: the Neon Annihilator's sign and the bottles whole or broken (their "broken" body
+/// group, CTFBreakableMelee: switched by a critical hit that connects), the MvM Power Up Canteen filled with each power-up (CTFPowerupBottle's model for each) and the other canteens' two skins, the ConTracker's styles named
 /// (they go by its level: no names).
 fn extra_styles(nodes: &[Node], mut styles: Vec<ItemStyle>) -> Vec<ItemStyle> {
     let class = get_str(nodes, "item_class").unwrap_or("");
     let model = get_str(nodes, "model_player").unwrap_or("").replace('\\', "/").to_ascii_lowercase();
     let plain = |name: &str| ItemStyle { name: name.to_string(), model: None, per_class: BTreeMap::new(), skin_red: None, skin_blu: None, image: None, bodygroups: BTreeMap::new(), held_body: None, held_groups: BTreeMap::new(), no_smoke: false, no_coin: false, extra_models: None, banner: None };
-    if styles.is_empty() && class == "tf_weapon_breakable_sign" {
+    if styles.is_empty() && matches!(class, "tf_weapon_breakable_sign" | "tf_weapon_bottle") {
         styles = vec![ItemStyle { held_body: Some(0), ..plain("Whole") }, ItemStyle { held_body: Some(1), ..plain("Broken") }];
     }
     // a food the Heavy eats: whole, or bitten (its `bites` body group, CTFLunchBox::SwitchBodyGroups once it is eaten from)

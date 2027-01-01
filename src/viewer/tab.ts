@@ -3797,6 +3797,10 @@ export function createViewTab(els: Els) {
     if (!e || !vm.on) { v.clearViewmodelEffects(); vm.extrasKey = ""; vm.key = ""; v.viewmodelFlipped = false; v.viewmodelSwapping = false; return; }
     const cls = gameClassOf(e.cls);
     const held = e.held && itemUsableBy(e.held, cls) && e.held.slot !== "taunt" ? e.held : null;
+    // (the weapon in the hands as its style has it, CTFBreakableMelee::SwitchBodyGroups setting the view's weapon too: the bottle broken)
+    const vmStyle = held ? held.styles[e.weaponStyles?.get(held.id) ?? 0] : undefined;
+    v.viewmodelActor().setHeldBodyState(vmStyle?.heldBody ?? 0);
+    v.viewmodelActor().setHeldStyleGroups(vmStyle?.heldGroups);
     // (a zombie's melee out: his own first-person model, v_infected_<class>, as GiveZombieWeapon gives him; any other weapon on the class's arms)
     const own = held && heldUnseen(e, held) && !e.weaponHidden ? robotOf(e.cls)?.viewmodel ?? null : null;
     const key = JSON.stringify([cls, held?.id ?? null, e.team, vm.arms[cls] ?? null, e.equippedArm?.id ?? null, own?.hands ?? null]);
@@ -10534,6 +10538,12 @@ export function createViewTab(els: Els) {
         // (a Hale's fists: "damage bonus" 3, "melee range multiplier" 1.2, "melee bounds multiplier" 1.1)
         if(hale) profile={...profile,...(profile.melee ? {melee:{...profile.melee,range:profile.melee.range*1.2,hull:profile.melee.hull*1.1}} : {}),...(profile.hurt ? {hurt:{...profile.hurt,damage:profile.hurt.damage*3}} : {})};
         const struck=v.meleeWeapon(e.actor,direction,profile);
+        // (a critical hit that connects breaks a bottle, the Neon Annihilator's sign: CTFBreakableMelee::Smack, its Broken style)
+        const w=e.held;
+        if(struck==="flesh" && e.actor.conditions.crit && w?.breakable && w.styles.length>1 && (e.weaponStyles?.get(w.id) ?? 0)===0) {
+          (e.weaponStyles??=new Map()).set(w.id,1);
+          void applyLoadout(e,e.applied);
+        }
         // (a wrench on a building of his team: its own sound, played with the hit, and no other: it does it no harm)
         if(struck==="flesh" || struck==="world") void weaponSounds?.play(struck==="flesh" ? "melee_hit" : "melee_hit_world");
       },

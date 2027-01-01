@@ -582,6 +582,9 @@ struct ItemJson<'a> {
     /// A weapon that is worn, not held (a shield, the Razorback): it goes on besides the held weapon.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     worn: bool,
+    /// A weapon a critical hit breaks (CTFBreakableMelee: the bottles, the Neon Annihilator): its second style, Broken.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    breakable: bool,
     /// A spellbook (tf_weapon_spellbook): the action key casts from it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     spellbook: bool,
@@ -760,6 +763,7 @@ fn item_json(i: &source_formats::items::Item) -> ItemJson<'_> {
         wm_bodygroup: i.wm_bodygroup,
         worn: i.worn_weapon(),
         spellbook: i.item_class == "tf_weapon_spellbook",
+        breakable: matches!(i.item_class.as_str(), "tf_weapon_bottle" | "tf_weapon_breakable_sign"),
         skin_red: i.skin_red,
         skin_blu: i.skin_blu,
         equip_regions: &i.equip_regions,

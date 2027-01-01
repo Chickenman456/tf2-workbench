@@ -9622,9 +9622,9 @@ export function createViewTab(els: Els) {
     else return;
     void applyLoadout(e, e.applied);
   }
-  /** What a spell's caster says, for each of the spellbook's spells (g_NormalSpellList then g_RareSpellList: the Fireball's is the bomb head curse's). */
   /** Where the rare spells start among SPELL_CAST_LINES. */
   const SPELL_RARE_FROM = 7;
+  /** What a spell's caster says, for each of the spellbook's spells (g_NormalSpellList then g_RareSpellList: the Fireball's is the bomb head curse's). */
   const SPELL_CAST_LINES = ["BOMB_HEAD_CURSE", "MERASMUS_ZAP", "SELF_HEAL", "MIRV", "BLAST_JUMP", "STEALTH", "TELEPORT", "LIGHTNING_BALL", "MOVEMENT_BUFF", "METEOR_SWARM", "MONOCULOUS", "SKELETON_HORDE"].map((s) => `TLK_PLAYER_CAST_${s}`);
   /** When a noise maker can be used again (performance.now() ms), by character. */
   const noiseReady = new WeakMap<Entity, number>();
@@ -9652,6 +9652,7 @@ export function createViewTab(els: Els) {
   }
 
   async function startPlay(opts: { tauntFromStart?: boolean } = {}) {
+    playPaused = false;
     const v = viewer;
     v?.setConditionsPaused(false);
     const e = selected;
@@ -11255,6 +11256,7 @@ export function createViewTab(els: Els) {
     if(ev.ctrlKey || ev.metaKey) animationPlay?.call(els.anim.play,ev);
     else if(selected?.actor.isPosing || selected?.actor.holdsPose) resumeSequence();
     else animationPlay?.call(els.anim.play,ev);
+    if(play?.active) playPaused=!selected?.actor.playback.playing;
     if(selected?.actor.playback.playing) {viewer?.clearWeaponEffects(selected.actor);renderEntities();}
     syncHud();
   };
@@ -12308,6 +12310,11 @@ export function createViewTab(els: Els) {
   /** Counts the scenes Play mode puts on a face (a later one replaces one still playing). */
   let playScene = 0;
   /**
+   * The pause button pressed in Play mode (the scenes' faces and lines hold while it is): kept apart from the character's playback, which a
+   * taunt stops to show its own clip and leaves stopped, so that after a taunt no line was heard at all.
+   */
+  let playPaused = false;
+  /**
    * A response's scene on a character in Play mode, as the game's InstancedScriptedScene plays it: its lines spoken and its face moving
    * from the start, the face let go when it ends.
    */
@@ -12321,7 +12328,7 @@ export function createViewTab(els: Els) {
     // (its clock stops with the animation's pause button, and its sound with it, as the rest of the scene does; it ends when it has run)
     const step = () => {
       if (token !== playScene || voiceEntity !== e) return;
-      const playing = e.actor.playback.playing;
+      const playing = !playPaused;
       if (playing !== voiceClock.playing) voiceClock = { time: voiceTime(), playing, since: performance.now() };
       if (voiceTime() >= duration + 0.3) { void playVoiceLine(null); return; }
       requestAnimationFrame(step);

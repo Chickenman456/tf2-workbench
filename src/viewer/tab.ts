@@ -1873,7 +1873,7 @@ export function createViewTab(els: Els) {
     const { hatEffect: _hatEffect, silver: _silver, ...noHat } = e.unusuals;
     const chosen = hatOn ? e.unusuals : { ...noHat, silver: false };
     // (only while that weapon is in the hands of this class: after a class change it is gone, and its effect with it)
-    const weaponEffect = e.held && itemUsableBy(e.held, gameClassOf(e.cls)) && e.actor.particleCosmetic(e.held.id) ? e.weaponUnusuals?.get(e.held.id) : undefined;
+    const weaponEffect = e.held && itemUsableBy(e.held, gameClassOf(e.cls)) && canWeaponUnusual(e.held) && e.actor.particleCosmetic(e.held.id) ? e.weaponUnusuals?.get(e.held.id) : undefined;
     const settings: UnusualSettings = { ...chosen, ...(own.length ? { items: own } : {}),
       ...(weaponEffect && e.held && !e.weaponHidden ? { weaponEffect, weaponItem: e.held.id, weaponSuffix: e.held.particleSuffix ?? "" } : {}) };
     e.unusualError = "";
@@ -3875,7 +3875,7 @@ export function createViewTab(els: Els) {
     if (!v) return;
     const cls = gameClassOf(e.cls);
     const k = held ? e.killstreaks?.get(held.id) : undefined;
-    const effect = held ? e.weaponUnusuals?.get(held.id) : undefined;
+    const effect = held && canWeaponUnusual(held) ? e.weaponUnusuals?.get(held.id) : undefined;
     const festive = !!held && !!e.festive?.has(held.id);
     const statClock = !!held?.statClockScale && !!e.statClock?.has(held.id);
     const statClockType = statClock ? e.statClockTypes?.get(held!.id) ?? null : null;
@@ -6992,8 +6992,12 @@ export function createViewTab(els: Els) {
   const weaponUnusualPicker = document.getElementById("unusualWeapon") as HTMLSelectElement | null;
   const weaponUnusualClear = document.getElementById("unusualWeaponClear") as HTMLButtonElement | null;
   /** Whether a weapon can show an unusual effect: a held weapon of a class's (not a taunt, a building or a wearable). */
+  /**
+   * The weapons an unusual effect goes on: those the schema names a particle_suffix for (the weapon unusual effects' systems are made for
+   * each of them, use_suffix_name: weapon_unusual_hot_<suffix>), not the rest (the bottle).
+   */
   function canWeaponUnusual(weapon: ItemInfo) {
-    return ["primary", "secondary", "melee", "pda", "pda2"].includes(weapon.slot);
+    return ["primary", "secondary", "melee", "pda", "pda2"].includes(weapon.slot) && !!weapon.particleSuffix;
   }
   function refreshWeaponUnusual() {
     if (!weaponUnusualSection || !weaponUnusualPicker) return;

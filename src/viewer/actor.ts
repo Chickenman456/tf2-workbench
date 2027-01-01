@@ -283,6 +283,10 @@ export class Actor {
   private lodClass: ModelData | null = null;
   /** Player conditions that change the look (Jarate, Ubercharge, crit glow, fire); see conditions.ts. */
   conditions: Conditions = { ...NO_CONDITIONS };
+  /** The attack being made is a random critical hit (see randomCrits.ts): its shot, sounds and hits are critical, as a crit boost's are. */
+  attackCrit = false;
+  /** The attack being made is critical: crit boosted, or a random crit. */
+  get critting(): boolean { return !!this.conditions.crit || this.attackCrit; }
   /** How far the Cloak effect has him gone (0..1), while it is on. */
   cloakAmount = DEFAULT_CLOAK;
   setCloakAmount(amount: number) {

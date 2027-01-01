@@ -151,6 +151,8 @@ export interface PlayHost {
   onDeadClick?:()=>void;
   onDamage?:(action:PlayDamageAction,direction:THREE.Vector3)=>void;
   onMelee?: (direction:THREE.Vector3,profile:WeaponProfile) => void;
+  /** An attack of the weapon starts (CalcIsAttackCritical): whether it is a random critical hit, its shot and hits then critical. */
+  rollCrit?: (profile: WeaponProfile) => void;
   onShot?: (direction: THREE.Vector3, charge?:number) => void;
   /** Whether a shot kicks the view (the weapon's PunchAngle), as in the game (default on). */
   viewPunch?: () => boolean;
@@ -1156,6 +1158,8 @@ export class PlayController {
 
 
   private weaponEvent(event: WeaponEvent) {
+    // (each attack is rolled for a random crit before it is made: its sound, its shot and what it hits are critical)
+    if (event.type === "shot" && this.weapon) this.host.rollCrit?.(this.weapon.profile);
     // (the viewmodel plays it too: the shot, each step of a reload)
     // (the minigun's arms go by its spin: see updateWeaponInput)
     // (and the flamethrower's arms: its firing loop, sent once as it starts firing, see flameBody)

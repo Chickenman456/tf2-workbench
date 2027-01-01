@@ -425,13 +425,20 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
     let spread = serde_json::json!({"spread":num("Spread",0.)*attribute("mult_spread_scale",1.),"firstShot":attribute("mult_spread_scale_first_shot",0.),
         "buckshot":buckshot,"fixed":attribute("fixed_shot_pattern",0.)!=0.,"consecutive":attribute("mult_spread_scales_consecutive",0.)!=0.,
         "lowHealth":attribute("panic_attack_negative",1.),"recovers":wc=="tf_weapon_revolver" && attribute("set_weapon_mode",0.)==1.,"minigun":wc=="tf_weapon_minigun"});
+    // Its random critical hits (CTFWeaponBase::CalcIsAttackCriticalHelper): the script's UseRapidFireCrits (a stream of them, checked once a
+    // second), the item's mult_crit_chance (0: none, "no random critical hits"); none for the weapons that crit only their own way (a sniper
+    // rifle's and the Ambassador's headshots, the knife's backstab, the Huntsman: their CalcIsAttackCriticalHelper or CanFireCriticalShot),
+    // nor for one that does no harm.
+    let crit_random = !(wc.starts_with("tf_weapon_sniperrifle") || wc == "tf_weapon_compound_bow" || wc == "tf_weapon_knife"
+        || (wc == "tf_weapon_revolver" && attribute("set_weapon_mode",0.) == 1.) || hurt_kind == "none");
+    let crit = serde_json::json!({"random":crit_random,"rapid":num("UseRapidFireCrits",0.) > 0.,"chance":attribute("mult_crit_chance",1.)});
     // (its crosshair: the weapon script's TextureData "crosshair", a part of a sprite sheet, as CHudCrosshair draws it)
     // (none where its script says DrawCrosshair 0, nor for the PDAs, the Spy's watches and the decoy: their ShouldDrawCrosshair is false)
     let no_crosshair = value(&script,"DrawCrosshair").trim()=="0" || weapon_class.starts_with("tf_weapon_pda") || weapon_class=="tf_weapon_invis" || weapon_class=="tf_weapon_decoy";
     let crosshair = if no_crosshair {None} else {kv::find(&script,"TextureData").and_then(kv::Node::block).and_then(|b| kv::find(b,"crosshair")).and_then(kv::Node::block)}
         .map(|b| serde_json::json!({"file":value(b,"file"),"x":value(b,"x").parse::<f64>().unwrap_or(0.),"y":value(b,"y").parse::<f64>().unwrap_or(0.),
             "width":value(b,"width").parse::<f64>().unwrap_or(32.),"height":value(b,"height").parse::<f64>().unwrap_or(32.)}));
-    Ok(serde_json::json!({"punchAngle":num("PunchAngle",0.),"dontDrop":num("DontDrop",0.)>0.,"crosshair":crosshair,"sounds":sounds,"viewmodel":viewmodel,"flipViewmodel":value(&item,"flip_viewmodel")=="1","itemId":id,"hurt":hurt,"spread":spread,"weaponClass":weapon_class,"clipSize":if clip<0. {-1} else {(clip*attribute("mult_clipsize",1.)).round().max(0.) as i32},
+    Ok(serde_json::json!({"punchAngle":num("PunchAngle",0.),"dontDrop":num("DontDrop",0.)>0.,"crosshair":crosshair,"sounds":sounds,"viewmodel":viewmodel,"flipViewmodel":value(&item,"flip_viewmodel")=="1","itemId":id,"hurt":hurt,"crit":crit,"spread":spread,"weaponClass":weapon_class,"clipSize":if clip<0. {-1} else {(clip*attribute("mult_clipsize",1.)).round().max(0.) as i32},
         "reserve":(reserve as f64*attribute(if ammo_type.eq_ignore_ascii_case("TF_AMMO_SECONDARY") {"mult_maxammo_secondary"} else {"mult_maxammo_primary"},1.)).round() as i32,
         "ammoPerShot":if flame {14.*0.02*attribute("mult_flame_ammopersec",1.)} else {num("AmmoPerShot",1.).max(1.)},
         "fireDelay":if flame {0.02} else {(num("TimeFireDelay",0.5)*attribute("mult_postfiredelay",1.)).max(1./60.)},

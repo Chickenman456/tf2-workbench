@@ -199,6 +199,11 @@ export interface WeaponProfile {
   /** The item's flip_viewmodel: its first-person model drawn mirrored (the Huntsman: the bow in the left hand). */
   flipViewmodel?: boolean;
   hurt?: HurtInfo;
+  /**
+   * Its random critical hits: whether it has them at all (not a sniper rifle, the Ambassador, a knife, the Huntsman: their crits are their
+   * own), whether they come as a stream (the script's UseRapidFireCrits: the minigun, the flamethrower, the SMG...), its mult_crit_chance.
+   */
+  crit?: { random: boolean; rapid: boolean; chance: number };
   spread?: SpreadInfo;
   /** Its sound script entries by kind (single_shot, burst, reload, empty, melee_miss, melee_hit, melee_hit_world, special1..3, explode). */
   sounds?: Record<string, string>;

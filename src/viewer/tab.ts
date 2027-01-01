@@ -35,6 +35,7 @@ import { FILE_DROP_EVENT, type FileDropDetail } from "../fileDrop";
 import { parseTextureFrames, setStatTrakCount } from "./sourceMaterials";
 import { collectionOf, gradeOf, parseLocalization, parsePaintKits, randomSeed, seedOf, warPaintWeaponOf, type PaintKitDefs } from "./warPaints";
 import { isWarPaintCosmetic } from "./robotItems";
+import { RandomCrits } from "./randomCrits";
 import { WarPaintCompositor, type WarPaint } from "./warPaintCompositor";
 import { buildCustomPaints, carrySwaps, compiledTextures, slotLabels, withStickerShine, packageTextures, paintOwnTextures, paintTextures, readImport, type CompiledPaintInfo, type CustomDefinition, type CustomPaint, type CustomPaintFile } from "./customWarPaints";
 import { readBlocks } from "./paintKitProto";
@@ -9789,6 +9790,9 @@ export function createViewTab(els: Els) {
       else void viewer?.attachmentEffect(e.actor,effect,"effect_hand_R",0.75);
       return true;
     };
+    /** The player's random crits (randomCrits.ts): his weapons' buckets and the damage he has done. */
+    const crits=new RandomCrits();
+    e.actor.attackCrit=false;
     const speakWeaponFire=()=>{
       const now=performance.now();
       if(now<speech.fireNext || now<speech.sceneUntil) return;
@@ -9866,8 +9870,9 @@ export function createViewTab(els: Els) {
       nextFootfall=now+THREE.MathUtils.clamp(85/speed,0.35,0.9)*1000;
       void startSoundEntry("Halloween.HeadlessBossFootfalls",1,false,{local:true});
     };
-    v.onDamageDealt=(actor,_amount,killed)=>{
+    v.onDamageDealt=(actor,amount,killed)=>{
       if(actor===e.actor || !play?.active) return;
+      crits.dealt(amount,performance.now()/1000);
       if(killed) haleKill(entities.find(x=>x.actor===actor));
       // (Exorcism on the weapon he holds: whoever it kills leaves ghosts, 32 units over where he stood: CTFPlayer's halloween_death_ghosts)
       if(killed && e.held && e.spells?.get(e.held.id)?.ghosts) v.spellBurst(actor.particleTeam===1 ? "halloween_player_death_blue" : "halloween_player_death",{frame:actor.particleRootFrame().multiply(new THREE.Matrix4().makeTranslation(0,0,32))},4);
@@ -9877,7 +9882,8 @@ export function createViewTab(els: Els) {
     };
     // other characters killed: their death sound where they fall, as loud as the script's sound level carries it to the camera
     v.onCharacterDown=(actor,how)=>{
-      if(actor===e.actor) { scheduleRespawn(e); return; }
+      // (his damage is forgotten when he spawns again: CTFPlayer::Spawn's ClearDamageEvents)
+      if(actor===e.actor) { crits.forgetDamage(); scheduleRespawn(e); return; }
       // (a building blown up is not a player: no respawn, no death cry)
       if(isBuildingActor(actor)) return;
       scheduleBotRespawn(actor);
@@ -10533,6 +10539,11 @@ export function createViewTab(els: Els) {
         }
         syncHud();
       },
+      rollCrit: (profile) => {
+        const melee=!!profile.melee,h=profile.hurt;
+        const damage=h ? h.damage*(melee ? 1 : Math.max(1,h.bullets)) : 0;
+        e.actor.attackCrit=profile.crit ? crits.roll(profile.itemId,profile.crit,melee,damage,profile.fireDelay,performance.now()/1000) : false;
+      },
       onMelee: (direction,profile) => {
         speakWeaponFire();
         // (a Hale's fists: "damage bonus" 3, "melee range multiplier" 1.2, "melee bounds multiplier" 1.1)
@@ -10540,7 +10551,7 @@ export function createViewTab(els: Els) {
         const struck=v.meleeWeapon(e.actor,direction,profile);
         // (a critical hit that connects breaks a bottle, the Neon Annihilator's sign: CTFBreakableMelee::Smack, its Broken style)
         const w=e.held;
-        if(struck==="flesh" && e.actor.conditions.crit && w?.breakable && w.styles.length>1 && (e.weaponStyles?.get(w.id) ?? 0)===0) {
+        if(struck==="flesh" && e.actor.critting && w?.breakable && w.styles.length>1 && (e.weaponStyles?.get(w.id) ?? 0)===0) {
           (e.weaponStyles??=new Map()).set(w.id,1);
           void applyLoadout(e,e.applied);
         }
@@ -10590,7 +10601,7 @@ export function createViewTab(els: Els) {
         }
         // (a crit's shot or swing sounds its BURST instead: CTFWeaponBaseGun::PlayWeaponShootSound, CTFWeaponBaseMelee::PlaySwingSound; a
         // crit boost makes every attack one)
-        const crit=e.actor.conditions.crit && (kind==="single_shot" || kind==="melee_miss") && !!weaponSounds?.has("burst");
+        const crit=e.actor.critting && (kind==="single_shot" || kind==="melee_miss") && !!weaponSounds?.has("burst");
         if(on===undefined) void weaponSounds?.play(crit ? "burst" : kind); else void weaponSounds?.loop(kind,on);
       },
       viewPunch: () => settings().playViewPunch !== false,
@@ -10630,7 +10641,7 @@ export function createViewTab(els: Els) {
           if(profile.weaponClass==="tf_weapon_flamethrower") {
             // the flamethrower: its burst as the flame starts, the flame's loop while it burns (the pilot light quiet meanwhile, as the
             // game's weapon channel has one at a time), its wind down as it stops and the pilot light again
-            if(firing) weaponSounds?.startFlame(e.actor.conditions.crit); else weaponSounds?.stopFlame();
+            if(firing) weaponSounds?.startFlame(e.actor.critting); else weaponSounds?.stopFlame();
           } else void weaponSounds?.loop(weaponSounds?.has("double_shot") ? "double_shot" : "special1",firing);
         }
       },
@@ -11054,6 +11065,7 @@ export function createViewTab(els: Els) {
   const wrecks: Entity[] = [];
   function clearWrecks() { for (const w of wrecks.splice(0)) removeEntity(w); }
   function stopPlay(keepView = false) {
+    for (const x of entities) x.actor.attackCrit = false;
     setCrosshair(null, [1, 1]);
     clearWrecks();
     // (how long leaving takes, step by step, and the first frames after: told in the status line when it is slow, to find the pause)

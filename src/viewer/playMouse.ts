@@ -2,11 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** For the frame stats: the mouse motion's answers since last read (how long each took to come back, and how many had nothing in them). */
-export const playMouseStats = { answers: 0, empty: 0, rttSum: 0, rttMax: 0, frames: 0, still: 0 };
+export const playMouseStats = { answers: 0, empty: 0, rttSum: 0, rttMax: 0, frames: 0, still: 0, delay: 0 };
 export function playMouseStatsLine(): string {
   const s = playMouseStats;
   if (!s.frames) return "";
-  const out = `mouse: ${s.answers} answers / ${s.frames} frames, round trip ${s.answers ? (s.rttSum / s.answers).toFixed(1) : "-"} ms (longest ${s.rttMax.toFixed(1)}), empty ${s.answers ? Math.round((s.empty / s.answers) * 100) : 0}%, frames not turned ${Math.round((s.still / s.frames) * 100)}%`;
+  const out = `mouse: ${s.answers} answers / ${s.frames} frames, round trip ${s.answers ? (s.rttSum / s.answers).toFixed(1) : "-"} ms (longest ${s.rttMax.toFixed(1)}), empty ${s.answers ? Math.round((s.empty / s.answers) * 100) : 0}%, frames not turned ${Math.round((s.still / s.frames) * 100)}%, held back ${s.delay.toFixed(0)} ms`;
   s.answers = s.empty = s.rttSum = s.rttMax = s.frames = s.still = 0;
   return out;
 }
@@ -16,39 +16,66 @@ export type CaptureMouse = (surface: HTMLElement, motion: (x: number, y: number)
 /** Use native raw motion: WebView2 pointer lock always displays its own localhost banner. */
 export const capturePlayMouse: CaptureMouse = async (surface, motion, released, wheel, buttons) => {
   const id = crypto.randomUUID();
-  // the motion since the last frame, asked for once a frame. The answer comes back a moment later, sometimes after the next frame (and
-  // then with two frames' motion at once): turning by each answer as it comes made the view stutter. What comes back is queued and the
-  // view turns each frame by what the mouse did over the last answer's span, so a frame without an answer still turns as far.
-  let taking = false, frame = 0, live = true;
-  let pendingX = 0, pendingY = 0, rateX = 0, rateY = 0, lastAnswer = performance.now(), lastFrame = performance.now();
+  // All the motion so far comes back with when the app read it, once a frame, a moment later. How late varies: a frame, sometimes three
+  // (the page's messages are answered between its frames, behind everything else sent), and turning by each answer as it came made the
+  // view turn in lumps (turned twice in one frame, not at all in the next). So the reads are kept, timed by the app's clock, and each
+  // frame turns the view to where the mouse was a moment ago (the reads on either side of it, mixed): in step with the frames, late by
+  // about as long as most answers take.
+  type Read = { t: number; x: number; y: number };
+  let reads: Read[] = [], frame = 0, live = true, inFlight = 0;
+  let offset = Infinity; // the page's clock less the app's, at the quickest answer
+  const lateness: number[] = []; // how much later than the quickest the recent answers came
+  let shownX = 0, shownY = 0, started = false;
+  const at = (t: number): [number, number] => {
+    if (t <= reads[0].t) return [reads[0].x, reads[0].y];
+    for (let i = 1; i < reads.length; i++) {
+      const b = reads[i];
+      if (t <= b.t) {
+        const a = reads[i - 1], k = (t - a.t) / Math.max(1e-6, b.t - a.t);
+        return [a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k];
+      }
+    }
+    const last = reads[reads.length - 1];
+    return [last.x, last.y];
+  };
   const take = () => {
     if (!live) return;
     frame = requestAnimationFrame(take);
-    const now = performance.now(), dt = Math.min(0.1, (now - lastFrame) / 1000);
-    lastFrame = now;
-    // this frame's share of what is queued (all of it once it is little, or when the mouse has stopped)
-    let x = Math.abs(pendingX) < 1 ? pendingX : Math.sign(pendingX) * Math.min(Math.abs(pendingX), Math.max(Math.abs(rateX) * dt, Math.abs(pendingX) * 0.5));
-    let y = Math.abs(pendingY) < 1 ? pendingY : Math.sign(pendingY) * Math.min(Math.abs(pendingY), Math.max(Math.abs(rateY) * dt, Math.abs(pendingY) * 0.5));
-    if (!Number.isFinite(x)) x = pendingX;
-    if (!Number.isFinite(y)) y = pendingY;
-    pendingX -= x; pendingY -= y;
-    if (x || y) motion(x, y);
-    playMouseStats.frames++;
-    if (!x && !y) playMouseStats.still++;
-    if (taking) return;
-    taking = true;
+    const now = performance.now();
+    if (reads.length && Number.isFinite(offset)) {
+      // (late by what most answers take, past the quickest: the slowest tenth held back for)
+      const sorted = [...lateness].sort((a, b) => a - b);
+      const delay = Math.min(60, Math.max(4, sorted[Math.floor(sorted.length * 0.9)] ?? 16));
+      playMouseStats.delay = delay;
+      const [x, y] = at(now - offset - delay);
+      if (!started) { shownX = x; shownY = y; started = true; }
+      const dx = x - shownX, dy = y - shownY;
+      shownX = x; shownY = y;
+      if (dx || dy) motion(dx, dy);
+      playMouseStats.frames++;
+      if (!dx && !dy) playMouseStats.still++;
+    }
+    if (inFlight >= 3) return;
+    inFlight++;
     const sent = performance.now();
-    invoke<[number, number]>("play_mouse_take", { id }).then(([ax, ay]) => {
-      const t = performance.now(), span = Math.max(1 / 240, (t - lastAnswer) / 1000);
+    invoke<[number, number, number]>("play_mouse_take", { id }).then(([t, x, y]) => {
+      const got = performance.now();
+      if (!live || t < 0) return;
       playMouseStats.answers++;
-      if (!ax && !ay) playMouseStats.empty++;
-      playMouseStats.rttSum += t - sent;
-      playMouseStats.rttMax = Math.max(playMouseStats.rttMax, t - sent);
-      lastAnswer = t;
-      if (!live) return;
-      pendingX += ax; pendingY += ay;
-      rateX = ax / span; rateY = ay / span;
-    }, () => undefined).finally(() => { taking = false; });
+      playMouseStats.rttSum += got - sent;
+      playMouseStats.rttMax = Math.max(playMouseStats.rttMax, got - sent);
+      const last = reads[reads.length - 1];
+      if (last && x === last.x && y === last.y) playMouseStats.empty++;
+      offset = Math.min(offset, got - t);
+      lateness.push(got - t - offset);
+      if (lateness.length > 60) lateness.shift();
+      // (kept in the app's order: an answer can come back after a later one)
+      let i = reads.length;
+      while (i > 0 && reads[i - 1].t > t) i--;
+      reads.splice(i, 0, { t, x, y });
+      // (only the last second is needed)
+      while (reads.length > 2 && reads[1].t < t - 1000) reads.shift();
+    }, () => undefined).finally(() => { inFlight--; });
   };
   const offMotion = () => { live = false; cancelAnimationFrame(frame); };
   let offRelease: (() => void) | undefined;

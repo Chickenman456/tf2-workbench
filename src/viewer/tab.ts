@@ -7579,7 +7579,7 @@ export function createViewTab(els: Els) {
       get: () => mapSettingsKept,
       set: (on) => { mapSettingsKept = on; try { localStorage.setItem("tf2workbench.mapSettingsKeep", on ? "1" : "0"); } catch { /* this session only */ } },
     },
-    info: () => (worldMap && !isPromoTab(activeTab) ? { name: mapLabel(worldMap.name), fog: worldMap.mapFog, fogControllers: worldMap.fogControllers.map((c) => c.name), fogStart: worldMap.fogStart, hasDoors: worldMap.hasDoors, spawns: worldMap.spawns, pyrolandSupported: pyrolandSupported(worldMap.name) } : null),
+    info: () => (worldMap && !isPromoTab(activeTab) ? { name: mapLabel(worldMap.name), fog: worldMap.mapFog, fogControllers: worldMap.fogControllers.map((c) => c.name), fogStart: worldMap.fogStart, hasDoors: worldMap.hasDoors, hasStatue: worldMap.hasSoldierStatue, spawns: worldMap.spawns, pyrolandSupported: pyrolandSupported(worldMap.name) } : null),
     viewSpawn: (n) => viewSpawn(n),
     moveToSpawn: (n) => moveToSpawn(n),
     canMove: () => entities.some((e) => multi.has(e.id)),

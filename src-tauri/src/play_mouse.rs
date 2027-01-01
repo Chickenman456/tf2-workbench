@@ -4,9 +4,9 @@ use tauri::Emitter;
 
 #[derive(Default)]
 pub struct PlayMouse(Mutex<Option<Capture>>);
-/// `motion`: the raw motion not yet taken (see play_mouse_take): the page takes it once a frame, so each frame turns by exactly the
-/// motion since the last (sent on a timer of its own, it beat against the frames: some frames turned twice, some not at all).
-struct Capture { id: String, stop: Arc<AtomicBool>, thread: Option<std::thread::JoinHandle<()>>, motion: Arc<[AtomicI32; 2]> }
+/// `motion`: all the raw motion since the capture started (see play_mouse_take); `start`: when it started, the clock its answers are
+/// timed by.
+struct Capture { id: String, stop: Arc<AtomicBool>, thread: Option<std::thread::JoinHandle<()>>, motion: Arc<[AtomicI32; 2]>, start: std::time::Instant }
 impl Drop for Capture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
@@ -126,7 +126,7 @@ mod win {
             DestroyWindow(sink);
             let _ = window.emit("play-mouse-released", &id);
         });
-        let capture = Capture { id: capture_id, stop, thread: Some(thread), motion };
+        let capture = Capture { id: capture_id, stop, thread: Some(thread), motion, start: std::time::Instant::now() };
         ready_rx.recv().map_err(|e| e.to_string())??;
         Ok(capture)
     }
@@ -140,14 +140,15 @@ pub fn play_mouse_start(window: tauri::WebviewWindow, state: tauri::State<PlayMo
     #[cfg(not(windows))] { release(previous); let _ = (window, x, y, id); Err("Native play input requires Windows".into()) }
 }
 
-/// The raw mouse motion since it was last taken (x, y counts), for the capture `id`.
+/// All the raw mouse motion so far (x, y counts) and when it was read (ms since the capture started), for the capture `id`: the page
+/// turns the view by it as it was a moment ago, in step with its frames however late each answer comes back.
 #[tauri::command]
 // (async: off the main thread, which may be busy, so a frame's take is never held up)
-pub async fn play_mouse_take(state: tauri::State<'_, PlayMouse>, id: String) -> Result<[i32; 2], String> {
-    let Ok(capture) = state.0.lock() else { return Ok([0, 0]) };
+pub async fn play_mouse_take(state: tauri::State<'_, PlayMouse>, id: String) -> Result<[f64; 3], String> {
+    let Ok(capture) = state.0.lock() else { return Ok([-1.0, 0.0, 0.0]) };
     Ok(match capture.as_ref().filter(|c| c.id == id) {
-        Some(c) => [c.motion[0].swap(0, Ordering::AcqRel), c.motion[1].swap(0, Ordering::AcqRel)],
-        None => [0, 0],
+        Some(c) => [c.start.elapsed().as_secs_f64() * 1000.0, c.motion[0].load(Ordering::Acquire) as f64, c.motion[1].load(Ordering::Acquire) as f64],
+        None => [-1.0, 0.0, 0.0],
     })
 }
 

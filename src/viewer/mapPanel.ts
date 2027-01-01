@@ -64,6 +64,8 @@ export interface MapPanelInfo {
   fogControllers: string[];
   fogStart: number | null;
   hasDoors: boolean;
+  /** The map is one the game puts the Soldier statue on. */
+  hasStatue: boolean;
   spawns: MapSpawn[];
   /** Whether the game makes Pyroland of this map (cfg/mtp.cfg). */
   pyrolandSupported: boolean;
@@ -325,14 +327,14 @@ export function createMapPanel(host: {
   const spawnGap = make("div", "mapGap");
   // (the settings that belong to the one above them, indented under it with a line down their side: hidden with it)
   const sub = (...rows: HTMLElement[]) => { const g = make("div", "mapSub"); g.append(...rows); return g; };
+  const statueGap = make("div", "mapGap");
   const [worldRow, ...otherLightRows] = lightRows;
   el.append(
     head,
     worldRow, sub(exposureRow, brightnessRow), ...otherLightRows,
     make("div", "mapGap"),
     fogMode, sub(controllerRow, ...fogRows), doorsRow, propFadeRow, propVisRow, worldVisRow, ccRow, soundsRow, statsRow,
-    make("div", "mapGap"),
-    statueRow,
+    statueGap, statueRow,
     spawnGap, spawnRow, spawnButtonsRow,
   );
 
@@ -352,6 +354,7 @@ export function createMapPanel(host: {
     for (const r of fogRows) r.hidden = s.fog !== "custom";
     controllerRow.hidden = s.fog !== "map" || info.fogControllers.length < 2;
     doorsRow.hidden = !info.hasDoors;
+    statueGap.hidden = statueRow.hidden = !info.hasStatue;
     const key = info.name + info.spawns.length;
     if (key !== spawnKey) {
       spawnKey = key;

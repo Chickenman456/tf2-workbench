@@ -1,6 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+/** For the frame stats: the mouse motion's answers since last read (how long each took to come back, and how many had nothing in them). */
+export const playMouseStats = { answers: 0, empty: 0, rttSum: 0, rttMax: 0, frames: 0, still: 0 };
+export function playMouseStatsLine(): string {
+  const s = playMouseStats;
+  if (!s.frames) return "";
+  const out = `mouse: ${s.answers} answers / ${s.frames} frames, round trip ${s.answers ? (s.rttSum / s.answers).toFixed(1) : "-"} ms (longest ${s.rttMax.toFixed(1)}), empty ${s.answers ? Math.round((s.empty / s.answers) * 100) : 0}%, frames not turned ${Math.round((s.still / s.frames) * 100)}%`;
+  s.answers = s.empty = s.rttSum = s.rttMax = s.frames = s.still = 0;
+  return out;
+}
+
 export type CaptureMouse = (surface: HTMLElement, motion: (x: number, y: number) => void, released: () => void, wheel: (delta: number) => void, buttons: (flags: number) => void) => Promise<() => void>;
 
 /** Use native raw motion: WebView2 pointer lock always displays its own localhost banner. */
@@ -23,10 +33,17 @@ export const capturePlayMouse: CaptureMouse = async (surface, motion, released, 
     if (!Number.isFinite(y)) y = pendingY;
     pendingX -= x; pendingY -= y;
     if (x || y) motion(x, y);
+    playMouseStats.frames++;
+    if (!x && !y) playMouseStats.still++;
     if (taking) return;
     taking = true;
+    const sent = performance.now();
     invoke<[number, number]>("play_mouse_take", { id }).then(([ax, ay]) => {
       const t = performance.now(), span = Math.max(1 / 240, (t - lastAnswer) / 1000);
+      playMouseStats.answers++;
+      if (!ax && !ay) playMouseStats.empty++;
+      playMouseStats.rttSum += t - sent;
+      playMouseStats.rttMax = Math.max(playMouseStats.rttMax, t - sent);
       lastAnswer = t;
       if (!live) return;
       pendingX += ax; pendingY += ay;

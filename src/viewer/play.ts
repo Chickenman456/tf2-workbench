@@ -8,7 +8,7 @@ import type { AnimState } from "./animUi";
 import type { ClipData } from "./payload";
 import { sampleClip } from "./poseRig";
 import type { ClipMix } from "./animator";
-import { capturePlayMouse, type CaptureMouse } from "./playMouse";
+import { capturePlayMouse, playMouseStatsLine, type CaptureMouse } from "./playMouse";
 import type { WeaponProfile } from "../api";
 import { WeaponCycle, type WeaponEvent } from "./weaponCycle";
 import { GrapplingHook, grappleMaxSpeed, GRAPPLE, type GrappleEvent, type GrappleTargetPlace, type GrappleWorld } from "./grapple";
@@ -1996,7 +1996,8 @@ export class PlayController {
   private starved = 0;
   /** For the frame stats: how late the third-person pose is, and how often it had no newer pose to show since the last call. */
   poseStats(): string {
-    const out = `pose ${this.latency.toFixed(0)} ms late, held ${this.presented ? Math.round((this.starved / this.presented) * 100) : 0}% of frames`;
+    const mouse = playMouseStatsLine();
+    const out = `pose ${this.latency.toFixed(0)} ms late, held ${this.presented ? Math.round((this.starved / this.presented) * 100) : 0}% of frames` + (mouse ? "\n" + mouse : "");
     this.presented = this.starved = 0;
     return out;
   }

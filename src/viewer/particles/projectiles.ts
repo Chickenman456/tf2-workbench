@@ -81,8 +81,9 @@ const OPEN = new THREE.Box3(new THREE.Vector3(-1e9, -1e9, -1e9), new THREE.Vecto
 /** What happens to the projectiles, told for finding out why they do not show (a shot, and how each one ended): see the tab's status. */
 /**
  * A projectile's crit effect, by its kind and team (projectile.team 1: BLU): rockets and arrows (healing bolts too) critical_rocket_*,
- * grenades and the Loose Cannon's balls critical_grenade_*, stickies critical_pipe_* (C_TFProjectile_Rocket, C_TFProjectile_Arrow,
- * C_TFGrenadePipebombProjectile::CreateTrails), beside the trail; the syringes' crit trail (CTFProjectile_Syringe) and the Bison's and the
+ * stickies critical_grenade_* (the glow they keep where they lie), grenades and the Loose Cannon's balls critical_pipe_*
+ * (C_TFProjectile_Rocket, C_TFProjectile_Arrow, C_TFGrenadePipebombProjectile::CreateTrails: HasStickyEffects' the grenade one), beside the
+ * trail; the syringes' crit trail (CTFProjectile_Syringe) and the Bison's and the
  * Pomson's (the energy rings) in place of it. Null: none (the jars, the cleaver, the food, the Cow Mangler's).
  */
 export function critTrail(profile: { weaponClass: string; projectile?: ProjectileProfile | null }): { system: string; replaces: boolean } | null {
@@ -91,8 +92,8 @@ export function critTrail(profile: { weaponClass: string; projectile?: Projectil
   const blue = p.team === 1;
   switch (p.kind) {
     case "rocket": case "arrow": return { system: blue ? "critical_rocket_blue" : "critical_rocket_red", replaces: false };
-    case "grenade": case "cannon": return { system: blue ? "critical_grenade_blue" : "critical_grenade_red", replaces: false };
-    case "sticky": return { system: blue ? "critical_pipe_blue" : "critical_pipe_red", replaces: false };
+    case "grenade": case "cannon": return { system: blue ? "critical_pipe_blue" : "critical_pipe_red", replaces: false };
+    case "sticky": return { system: blue ? "critical_grenade_blue" : "critical_grenade_red", replaces: false };
     case "syringe": return { system: blue ? "nailtrails_medic_blue_crit" : "nailtrails_medic_red_crit", replaces: true };
     // the flares' crit trail in place of theirs (GetFlareTrailParticleName; the Manmelter's has none of its own)
     case "flare": return /_(red|blue)$/.test(p.trail) ? { system: p.trail.replace(/_(red|blue)$/, "_crit_$1"), replaces: true } : null;
@@ -216,7 +217,7 @@ export class WeaponProjectiles {
         if(sim) await register(sim,file);
       });
       // a critical shot's own trail (each projectile's crit effect: C_TFProjectile_Rocket's and the arrows' critical_rocket_*, the
-      // grenades' critical_grenade_*, the stickies' critical_pipe_*), beside its trail; or, for the syringes and the Bison's and the
+      // stickies' critical_grenade_*, the grenades' critical_pipe_*), beside its trail; or, for the syringes and the Bison's and the
       // Pomson's bolts, in place of it
       const crit=critTrail(profile);
       if(crit) await particles(`its critical trail (${crit.system})`, async () => {
@@ -295,7 +296,8 @@ export class WeaponProjectiles {
         remaining -= h; }
       this.sync(slot);
       if(this.profile.kind==="sticky") {
-        if(motion.settled && !slot.trailStopped) {slot.action=2;if(slot.crit)slot.critAction=2;slot.trailStopped=true;}
+        // (its crit effect stays on it while it lies there: the pipebomb's pEffectCrit is let go only with it)
+        if(motion.settled && !slot.trailStopped) {slot.action=2;if(slot.crit && this.critReplaces)slot.critAction=2;slot.trailStopped=true;}
         if(motion.age>=(this.profile.armTime ?? .8) && !slot.pulsed) {slot.pulseAction=1;slot.pulsed=true;}
       }
       if (!motion.active) this.remove(slot,this.profile.kind!=="arrow" && this.profile.kind!=="syringe");

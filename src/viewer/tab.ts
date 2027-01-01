@@ -1840,6 +1840,8 @@ export function createViewTab(els: Els) {
     } finally { els.unusual.loadZip.disabled = false; }
   };
 
+  /** The hat the hat effect is on is worn. */
+  const hatWorn = (e: Entity) => e.unusuals.hatItem != null && e.applied.some((x) => x.item.id === e.unusuals.hatItem);
   async function applyUnusuals(e: Entity, restart = false) {
     if (!viewer || !e.actor.hasModel || !entities.includes(e)) return;
     if ((e.unusuals.silver || e.unusuals.hatEffect) && !e.applied.some((x) => x.item.id === e.unusuals.hatItem)) {
@@ -1865,7 +1867,10 @@ export function createViewTab(els: Els) {
     const own: NonNullable<UnusualSettings["items"]> = [...e.applied.flatMap(ownOf), ...heldOwn, ...flagPapers, ...cigaretteEffects(e.actor.conditions),
       // a Professional Killstreak's eye effect, while its weapon is held (not on a cloaked Spy, as UpdateKillStreakEffects)
       ...(e.held && !(e.actor.conditions as { cloak?: boolean }).cloak ? killstreakEyes(e.killstreaks?.get(e.held.id), e.team, gameClassOf(e.cls)).map((x) => ({ ...x, held: true })) : [])];
-    const chosen = e.unusuals;
+    // (a hat's effect is the hat's: with no hat on, none, not one at the head with nothing under it; picked again when one is put on)
+    const asked = e.unusuals, hatOn = hatWorn(e);
+    const { hatEffect: _hatEffect, silver: _silver, ...noHat } = e.unusuals;
+    const chosen = hatOn ? e.unusuals : { ...noHat, silver: false };
     // (only while that weapon is in the hands of this class: after a class change it is gone, and its effect with it)
     const weaponEffect = e.held && itemUsableBy(e.held, gameClassOf(e.cls)) && e.actor.particleCosmetic(e.held.id) ? e.weaponUnusuals?.get(e.held.id) : undefined;
     const settings: UnusualSettings = { ...chosen, ...(own.length ? { items: own } : {}),
@@ -1874,7 +1879,7 @@ export function createViewTab(els: Els) {
     if (viewer.firstPersonActor === e.actor) void refreshViewmodel(); // (the first-person weapon's effect too)
     try { await viewer.setUnusuals(e.actor, settings, restart); }
     catch (err) {
-      if (e.unusuals === chosen) e.unusualError = `Could not preview effects: ${String(err)}`;
+      if (e.unusuals === asked) e.unusualError = `Could not preview effects: ${String(err)}`;
       console.error("Unusual effect preview", err);
     }
     if (e === selected) syncUnusuals();

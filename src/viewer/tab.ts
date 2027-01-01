@@ -3495,8 +3495,14 @@ export function createViewTab(els: Els) {
     }
     if (e === selected) void warPaintUi.refresh();
   }
+  /** The weapon the options popup is open for (null: none, or the held weapon's from the panel). */
+  let weaponPopFor: number | null = null;
   const warPaintHooks: Parameters<typeof createWarPaintUi>[1] = {
-    current: () => ({ weapon: selected?.held ? warPaintWeaponOf(selected.held) : null, paint: (selected?.held && selected.warPaints?.get(selected.held.id)) || null }),
+    // (the held weapon's paint, only when the popup is the held weapon's: not a worn one's, the spellbooks')
+    current: () => {
+      const h = selected?.held && (weaponPopFor === null || weaponPopFor === selected.held.id) ? selected.held : null;
+      return { weapon: h ? warPaintWeaponOf(h) : null, paint: (h && selected?.warPaints?.get(h.id)) || null };
+    },
     kits: async (weapon) => {
       const { paintkitGrades: grades, paintkitCollections: collections } = await loadItemDb();
       const defs = await warPaintDefs();
@@ -3521,7 +3527,6 @@ export function createViewTab(els: Els) {
   const weaponPop = document.getElementById("weaponPop");
   const weaponPopTitle = document.getElementById("weaponPopTitle");
   if (weaponPop) document.body.append(weaponPop); // (fixed to the window, out of the dock's scrolling)
-  let weaponPopFor: number | null = null;
   const closeWeaponPop = () => {
     if (!weaponPop || weaponPop.hidden) return;
     weaponPop.hidden = true;
@@ -4016,6 +4021,9 @@ export function createViewTab(els: Els) {
     };
     clearTimeout(vm.timer);
     for (const t of vmSoundTimers.splice(0)) clearTimeout(t);
+    // (the weapon back in the hands after a spell cast: see viewmodelSpell)
+    a.setHeldHidden(false);
+    a.playback.speed = 1;
     // (CTFWeaponBase::AbortReload: anything but the reload's own sequences puts its reload body group away, the grenade not yet in)
     if (action !== "reload" && action !== "reloadStart" && action !== "reloadEnd") a.setHeldBodygroup("reload", 0);
     // the minigun's spin (CTFMinigun): spinning and firing loop until the next is played; the wind-up holds its last frame until then
@@ -4061,6 +4069,39 @@ export function createViewTab(els: Els) {
     }, (Math.max(1, q.frames - 1) / Math.max(1, q.fps)) * 1000);
   }
 
+
+  /**
+   * A spell cast in first person (CTFSpellBook): the book switched to, the arms alone (attach_to_hands), ACT_SPELL_VM_DRAW played at the
+   * deploy's rate (the book's deploy time halved: 0.25 s, the rate 2.68, CTFWeaponBase::DefaultDeploy), the spell cast when it is ready,
+   * ACT_SPELL_VM_FIRE, then the weapon that was drawn again 0.5 s on (m_flTimeNextSpell). The book's hand effect burns at effect_hand_R
+   * meanwhile (ItemBusyFrame).
+   */
+  function viewmodelSpell(effect: string) {
+    const v = viewer;
+    if (!v || !vm.hands || !vmAnim.info) return;
+    const a = v.viewmodelActor();
+    const seqOf = (act: string) => vmAnim.info!.sequences.find((q) => q.activity?.toUpperCase() === act);
+    const draw = seqOf("ACT_SPELL_VM_DRAW"), fire = seqOf("ACT_SPELL_VM_FIRE");
+    if (!draw || !fire) return;
+    clearTimeout(vm.timer);
+    for (const t of vmSoundTimers.splice(0)) clearTimeout(t);
+    const token = vm.token;
+    const start = (q: typeof draw, speed: number) => {
+      anim.select(a, vmAnim, q.index);
+      a.playback.loopAll = false;
+      a.playback.playing = true;
+      a.playback.speed = speed;
+      void viewmodelSounds(vmAnim.modelPath, q.index, token, undefined, a);
+    };
+    a.setHeldHidden(true);
+    start(draw, 2.68);
+    void v.attachmentEffect(a, effect, "effect_hand_R", 0.75);
+    vm.timer = window.setTimeout(() => {
+      if (token !== vm.token) return;
+      start(fire, 1);
+      vm.timer = window.setTimeout(() => { if (token === vm.token) void viewmodelPlay("draw"); }, 500);
+    }, 250);
+  }
 
   async function cosmeticSequenceClip(path: string, name: string): Promise<ClipData | null> {
     const key = `${path}|${name}`;
@@ -9577,6 +9618,8 @@ export function createViewTab(els: Els) {
     void applyLoadout(e, e.applied);
   }
   /** What a spell's caster says, for each of the spellbook's spells (g_NormalSpellList then g_RareSpellList: the Fireball's is the bomb head curse's). */
+  /** Where the rare spells start among SPELL_CAST_LINES. */
+  const SPELL_RARE_FROM = 7;
   const SPELL_CAST_LINES = ["BOMB_HEAD_CURSE", "MERASMUS_ZAP", "SELF_HEAL", "MIRV", "BLAST_JUMP", "STEALTH", "TELEPORT", "LIGHTNING_BALL", "MOVEMENT_BUFF", "METEOR_SWARM", "MONOCULOUS", "SKELETON_HORDE"].map((s) => `TLK_PLAYER_CAST_${s}`);
   /** When a noise maker can be used again (performance.now() ms), by character. */
   const noiseReady = new WeakMap<Entity, number>();
@@ -9721,12 +9764,19 @@ export function createViewTab(els: Els) {
      */
     let spellReady=0;
     const castSpell=():boolean=>{
-      if(!e.wornWeapons.some(w=>w.spellbook && itemUsableBy(w,gameClassOf(e.cls)))) return false;
+      const book=e.wornWeapons.find(w=>w.spellbook && itemUsableBy(w,gameClassOf(e.cls)));
+      if(!book) return false;
       const now=performance.now();
       if(now<spellReady) return true;
       if(!play?.castSpell()) return true;
-      spellReady=now+500;
-      void speak(SPELL_CAST_LINES[Math.floor(Math.random()*SPELL_CAST_LINES.length)]);
+      spellReady=now+750;
+      const spell=Math.floor(Math.random()*SPELL_CAST_LINES.length);
+      void speak(SPELL_CAST_LINES[spell]);
+      // (the book's hand effect, CTFSpellBook::GetHandEffect: a rare spell's the major one)
+      const rare=spell>=SPELL_RARE_FROM;
+      const effect=book.id===1069 ? (rare ? "spellbook_major_burning" : "spellbook_minor_burning") : book.id===5605 ? "spellbook_rainbow" : rare ? "spellbook_major_fire" : "spellbook_minor_fire";
+      if(viewer?.firstPersonActor===e.actor) viewmodelSpell(effect);
+      else void viewer?.attachmentEffect(e.actor,effect,"effect_hand_R",0.75);
       return true;
     };
     const speakWeaponFire=()=>{

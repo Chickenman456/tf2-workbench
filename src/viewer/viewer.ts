@@ -423,7 +423,8 @@ export class Viewer {
   async attachmentEffect(actor: Actor, system: string, attachmentName: string, seconds: number) {
     const path = actor.particleModel?.path;
     const model = path ? await loadParticleModel(path).catch(() => null) : null;
-    if (!model || !this.actorList.includes(actor)) return;
+    // (the first-person arms too: a spellbook's hand effect)
+    if (!model || (!this.actorList.includes(actor) && actor !== this.vmActor)) return;
     const named = attachmentName.toLowerCase();
     const attachment = model.attachments.find((a) => a.name.toLowerCase() === named);
     if (!attachment) return;

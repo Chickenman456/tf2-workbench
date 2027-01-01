@@ -492,8 +492,11 @@ export class HitReactions {
     p.group.traverse(o=>{
       const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;
       if(alpha===null){if(p.faded){const m=mesh.material as THREE.Material;m.dispose();}return;}
-      if(!p.faded){const own=(mesh.material as THREE.Material).clone();own.transparent=true;own.depthWrite=false;mesh.material=own;}
-      (mesh.material as THREE.Material).opacity=alpha;
+      if(!p.faded){const own=(mesh.material as THREE.Material).clone();own.transparent=true;own.depthWrite=false;own.userData.baseOpacity=(own as THREE.ShaderMaterial).uniforms?.uOpacity?.value ?? 1;mesh.material=own;}
+      const m=mesh.material as THREE.ShaderMaterial;
+      m.opacity=alpha;
+      // (the models' own shader reads its opacity from its uOpacity, not the material's: the pieces stayed solid, then went at once)
+      if(m.uniforms?.uOpacity){m.uniforms.uOpacity.value=m.userData.baseOpacity*alpha;if(m.uniforms.uAlphaOpaque)m.uniforms.uAlphaOpaque.value=false;}
     });
     if(alpha!==null)p.faded=true;
   }

@@ -1072,12 +1072,13 @@ fn is_held_weapon(item: &Item) -> bool {
     }
 }
 
-/// The action items listed: the canteens, the Secret Diary, the ConTracker and the Duck Badge (not the noise makers, the gifts, the
-/// packages, which are action items with no model).
+/// The action items listed: the canteens, the spellbooks (the Fancy Spellbook, the Spellbook Magazine, the Secret Diary), the ConTracker,
+/// the Duck Badge and the noise makers (not the gifts, the packages, which are action items with no model).
 fn is_action_kept(item: &Item) -> bool {
     match item.item_class.as_str() {
         "tf_powerup_bottle" | "tf_wearable_campaign_item" => true,
-        "tf_weapon_spellbook" => item.name == "Secret Diary",
+        // (not the schema's base spellbook, TF_WEAPON_SPELLBOOK: the Spellbook Magazine again, under another number)
+        "tf_weapon_spellbook" => !item.base_item,
         // (and every noise maker: the Halloween ones, the charity bells, the Vuvuzela... used with the action key, CTFPlayer::DoNoiseMaker)
         _ => item.name == "Duck Badge" || !item.noise_sounds.is_empty(),
     }
@@ -1468,7 +1469,7 @@ pub fn parse_with_schema(text: &str, names: &HashMap<String, String>, workshop: 
             let has_model = item.model.is_some() || !item.per_class.is_empty() || item.styles.iter().any(|s| s.model.is_some() || !s.per_class.is_empty());
             if wearable && cosmetic_slot && has_model {
                 items.push(item);
-            } else if is_held_weapon(&item) || (wearable && has_model && matches!(item.slot.as_str(), "primary" | "secondary" | "melee")) || (item.action_item() && (has_model || !item.extra_models.is_empty() || !item.noise_sounds.is_empty()) && is_action_kept(&item)) {
+            } else if is_held_weapon(&item) || (wearable && has_model && matches!(item.slot.as_str(), "primary" | "secondary" | "melee")) || (item.action_item() && (has_model || !item.extra_models.is_empty() || !item.noise_sounds.is_empty() || item.item_class == "tf_weapon_spellbook") && is_action_kept(&item)) {
                 // (and the weapons that are worn: the Demoman's shields, the Razorback, the Gunboats, the Booties, the Darwin's Danger
                 // Shield: a weapon of their slot, worn whatever is held; see `Item::worn_weapon`)
                 item.stats = weapon_stats(&item.item_class, &resolved, &hidden_attributes);

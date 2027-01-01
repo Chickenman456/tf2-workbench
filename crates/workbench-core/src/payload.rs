@@ -582,6 +582,9 @@ struct ItemJson<'a> {
     /// A weapon that is worn, not held (a shield, the Razorback): it goes on besides the held weapon.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     worn: bool,
+    /// A spellbook (tf_weapon_spellbook): the action key casts from it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    spellbook: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     skin_red: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -756,6 +759,7 @@ fn item_json(i: &source_formats::items::Item) -> ItemJson<'_> {
         bodygroups: &i.bodygroups,
         wm_bodygroup: i.wm_bodygroup,
         worn: i.worn_weapon(),
+        spellbook: i.item_class == "tf_weapon_spellbook",
         skin_red: i.skin_red,
         skin_blu: i.skin_blu,
         equip_regions: &i.equip_regions,

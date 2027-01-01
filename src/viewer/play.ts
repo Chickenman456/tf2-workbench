@@ -1514,6 +1514,18 @@ export class PlayController {
     this.animate(action);
   }
 
+  /**
+   * The action key with a spellbook: the spell cast (CTFSpellBook::PrimaryAttack), its attack (ACT_MP_ATTACK_STAND_MELEE_ALLCLASS) played
+   * as the book's animation_replacement makes it, ACT_MP_THROW. False: it cannot be now.
+   */
+  castSpell(): boolean {
+    if (!this.running || this.host.isDamaged?.() || this.taunting) return false;
+    const seqs = this.seqActs.get("ACT_MP_THROW");
+    if (!seqs?.length) return false;
+    this.fight = { seqs: [seqs[0]], at: 0, cycle: 0 };
+    return true;
+  }
+
   private animate(action: PlayAction) {
     const m = this.motion;
     // an item that rewrites the player's attack activity (a banner's bugle call, a jar's throw) plays the sequence that stands for the new one

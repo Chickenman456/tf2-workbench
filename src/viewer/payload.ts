@@ -341,6 +341,8 @@ export interface ItemInfo {
   baseItem?: boolean;
   /** A weapon that is worn, not held (the Demoman's shields, the Razorback, the Gunboats): it goes on besides the held weapon. */
   worn?: boolean;
+  /** A spellbook (tf_weapon_spellbook): the action key casts from it (the throw and the cast line). */
+  spellbook?: boolean;
   /** Pose parameters the item sets while held (`r_hand_grip: 16`), by lowercase name, in the parameter's own units. */
   poseParams: Record<string, number>;
   /** Models shown with the item: its backpack (`extra_wearable`) and attached parts. */
@@ -647,7 +649,8 @@ export function itemUsableBy(item: ItemInfo, gameClass: string): boolean {
   if (item.slot === "taunt" && itemModelFor(item, gameClass) === null) return item.tauntScenes[gameClass] !== undefined && (item.classes.length === 0 || item.classes.includes(gameClass));
   // nor a worn weapon that is only the pack it brings (the B.A.S.E. Jumper: its extra_wearable)
   // (or a noise maker, nothing to see but its sound and effect)
-  if (item.worn && itemModelFor(item, gameClass) === null && ((item.extraModels?.length ?? 0) > 0 || (item.noiseSounds?.length ?? 0) > 0)) return item.classes.includes(gameClass);
+  // (or a spellbook, the Spellbook Magazine no more than the player holding a spell)
+  if (item.worn && itemModelFor(item, gameClass) === null && ((item.extraModels?.length ?? 0) > 0 || (item.noiseSounds?.length ?? 0) > 0 || item.spellbook)) return item.classes.includes(gameClass);
   if (item.classes.length === 0) return itemModelFor(item, gameClass) !== null;
   return item.classes.includes(gameClass) && itemModelFor(item, gameClass) !== null;
 }

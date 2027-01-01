@@ -9576,6 +9576,8 @@ export function createViewTab(els: Els) {
     else return;
     void applyLoadout(e, e.applied);
   }
+  /** What a spell's caster says, for each of the spellbook's spells (g_NormalSpellList then g_RareSpellList: the Fireball's is the bomb head curse's). */
+  const SPELL_CAST_LINES = ["BOMB_HEAD_CURSE", "MERASMUS_ZAP", "SELF_HEAL", "MIRV", "BLAST_JUMP", "STEALTH", "TELEPORT", "LIGHTNING_BALL", "MOVEMENT_BUFF", "METEOR_SWARM", "MONOCULOUS", "SKELETON_HORDE"].map((s) => `TLK_PLAYER_CAST_${s}`);
   /** When a noise maker can be used again (performance.now() ms), by character. */
   const noiseReady = new WeakMap<Entity, number>();
   /**
@@ -9712,6 +9714,21 @@ export function createViewTab(els: Els) {
       void v.prepareWeaponEffects(e.actor,profile,loadWeaponShell,floor).catch(error=>console.error(error));
     };
     /** CTFPlayer::SpeakWeaponFire: the attack expression at most every 5 s (then for as long as it lasts), not over a line being said. */
+    /**
+     * The action key with a spellbook worn (the Fancy Spellbook, the Spellbook Magazine, the Secret Diary): a spell cast, its throw and
+     * the line the spell's caster says (spell_data_t's m_iCastContext), the spell one of the book's at random as if it held one; not again
+     * for 0.5 s (m_flTimeNextSpell). False: none is worn.
+     */
+    let spellReady=0;
+    const castSpell=():boolean=>{
+      if(!e.wornWeapons.some(w=>w.spellbook && itemUsableBy(w,gameClassOf(e.cls)))) return false;
+      const now=performance.now();
+      if(now<spellReady) return true;
+      if(!play?.castSpell()) return true;
+      spellReady=now+500;
+      void speak(SPELL_CAST_LINES[Math.floor(Math.random()*SPELL_CAST_LINES.length)]);
+      return true;
+    };
     const speakWeaponFire=()=>{
       const now=performance.now();
       if(now<speech.fireNext || now<speech.sceneUntil) return;
@@ -10430,7 +10447,7 @@ export function createViewTab(els: Els) {
       ...(engy ? { pda: engy.host } : {}),
       grapple: grapple.host,
       onGameSound: (name) => void playSoundEntry(name, 1),
-      useCanteen: () => { if (!useNoiseMaker(e)) useCanteen(e); },
+      useCanteen: () => { if (!useNoiseMaker(e) && !castSpell()) useCanteen(e); },
       onViewmodel: (action) => {
         if (viewer?.firstPersonActor === e.actor) void viewmodelPlay(action);
         else if (action !== "inspect") { const p = e.held ? profiles.get(e.held.id) : undefined; void thirdPersonViewmodelSounds(gameClassOf(e.cls), p?.viewmodel, action); }

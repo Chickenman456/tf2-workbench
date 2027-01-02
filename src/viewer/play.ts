@@ -21,7 +21,7 @@ import {
   cycleRate,
   encodeParam,
   findAction,
-  findReplacedAttack,
+  findReplacedAttack, findReloadActs,
   findSequence,
   secondaryMode,
   findDeployedSequence,
@@ -1207,7 +1207,9 @@ export class PlayController {
     }
     // a reload (each shell of one that loads them one at a time) sounds as the game's world reload
     if (event.phase !== "end") this.host.onWeaponSound?.("reload");
-    const seqs = findAction(this.seqNames,"reload",this.host.weaponSets(),this.motion.crouching,!grounded(this.motion));
+    const held = this.weapon?.profile;
+    const seqs = findReloadActs(this.seqActs, held?.animReplacement, held?.animSlot ?? "", this.motion.crouching, !grounded(this.motion))
+      ?? findAction(this.seqNames,"reload",this.host.weaponSets(),this.motion.crouching,!grounded(this.motion));
     const index = event.phase === "insert" ? Math.min(1,seqs.length-1) : event.phase === "end" ? seqs.length-1 : 0;
     // Source reload events replace the current third-person gesture at its authored
     // rate. Viewmodel phase timers must never compress the full body gesture.

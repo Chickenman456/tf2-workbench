@@ -136,7 +136,11 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
             }
         }} product
     };
-    let singly = (weapon_class.contains("shotgun") || matches!(weapon_class,"tf_weapon_scattergun"|"tf_weapon_rocketlauncher"|"tf_weapon_rocketlauncher_directhit"|"tf_weapon_rocketlauncher_airstrike"|"tf_weapon_cannon"|"tf_weapon_grenadelauncher"|"tf_weapon_pipebomblauncher"))
+    // The energy weapons (the Cow Mangler, the Righteous Bison, the Pomson: CTFParticleCannon and CTFRaygun, IsEnergyWeapon) are rocket
+    // launchers underneath (m_bReloadsSingly): each reload recharges one shot (Energy_Recharge, 5 of ENERGY_WEAPON_MAX_CHARGE's 20: four
+    // shots) until full, and they need no ammunition.
+    let energy = matches!(weapon_class,"tf_weapon_particle_cannon"|"tf_weapon_raygun"|"tf_weapon_drg_pomson");
+    let singly = (weapon_class.contains("shotgun") || energy || matches!(weapon_class,"tf_weapon_scattergun"|"tf_weapon_rocketlauncher"|"tf_weapon_rocketlauncher_directhit"|"tf_weapon_rocketlauncher_airstrike"|"tf_weapon_cannon"|"tf_weapon_grenadelauncher"|"tf_weapon_pipebomblauncher"))
         && attribute("set_scattergun_no_reload_single",0.)!=1.;
     let reload_scale = attribute("mult_reload_time",1.) * attribute("mult_reload_time_hidden",1.) * attribute("fast_reload",1.);
     // The Huntsman has no reload: its fire animation carries AE_WPN_INCREMENTAMMO, which moves the next arrow into the clip
@@ -302,7 +306,7 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
         }))
     } else {None};
     let muzzle=if weapon_class=="tf_weapon_compound_bow" {""} else {fire_particle.as_str()};
-    let clip = num("clip_size",-1.);
+    let clip = if energy {(20./5.) as f64} else {num("clip_size",-1.)};
     // The first-person view (the viewmodel): the class's arms (`model_hands`) with the weapon on them, or, for an old weapon not attached to
     // the hands (`attach_to_hands` 0), its own v_model with its arms in it; and the arms' sequences for each action, by the weapon's activities.
     // (only an item that says so is: the schema's attach_to_hands is off unless set; the Disguise Kit sets nothing)
@@ -469,8 +473,11 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
     let crosshair = if no_crosshair {None} else {kv::find(&script,"TextureData").and_then(kv::Node::block).and_then(|b| kv::find(b,"crosshair")).and_then(kv::Node::block)}
         .map(|b| serde_json::json!({"file":value(b,"file"),"x":value(b,"x").parse::<f64>().unwrap_or(0.),"y":value(b,"y").parse::<f64>().unwrap_or(0.),
             "width":value(b,"width").parse::<f64>().unwrap_or(32.),"height":value(b,"height").parse::<f64>().unwrap_or(32.)}));
-    Ok(serde_json::json!({"punchAngle":num("PunchAngle",0.),"dontDrop":num("DontDrop",0.)>0.,"crosshair":crosshair,"sounds":sounds,"viewmodel":viewmodel,"flipViewmodel":value(&item,"flip_viewmodel")=="1","itemId":id,"hurt":hurt,"crit":crit,"spread":spread,"weaponClass":weapon_class,"clipSize":if clip<0. {-1} else {(clip*attribute("mult_clipsize",1.)).round().max(0.) as i32},
-        "reserve":(reserve as f64*attribute(if ammo_type.eq_ignore_ascii_case("TF_AMMO_SECONDARY") {"mult_maxammo_secondary"} else {"mult_maxammo_primary"},1.)).round() as i32,
+    Ok(serde_json::json!({"punchAngle":num("PunchAngle",0.),"dontDrop":num("DontDrop",0.)>0.,"crosshair":crosshair,"sounds":sounds,"viewmodel":viewmodel,"flipViewmodel":value(&item,"flip_viewmodel")=="1","itemId":id,"hurt":hurt,"crit":crit,"spread":spread,"weaponClass":weapon_class,"clipSize":if clip<0. {-1} else if energy {clip as i32} else {(clip*attribute("mult_clipsize",1.)).round().max(0.) as i32},"energy":energy,
+        // (who it kills dissolves: the energy projectiles' TF_DMG_CUSTOM_PLASMA, the Short Circuit's, and ragdolls_plasma_effect)
+        "plasma":energy || weapon_class=="tf_weapon_mechanical_arm" || attribute("ragdolls_plasma_effect",0.)!=0.,
+        "animSlot":value(&item,"anim_slot").to_uppercase(),
+        "reserve":if energy {clip as i32} else {(reserve as f64*attribute(if ammo_type.eq_ignore_ascii_case("TF_AMMO_SECONDARY") {"mult_maxammo_secondary"} else {"mult_maxammo_primary"},1.)).round() as i32},
         "ammoPerShot":if flame {14.*0.02*attribute("mult_flame_ammopersec",1.)} else {num("AmmoPerShot",1.).max(1.)},
         "fireDelay":if flame {0.02} else {(num("TimeFireDelay",0.5)*attribute("mult_postfiredelay",1.)).max(1./60.)},
         "reloadSingly":singly,"reloadStart":duration("RELOAD_START",num("TimeReloadStart",0.))*reload_scale,

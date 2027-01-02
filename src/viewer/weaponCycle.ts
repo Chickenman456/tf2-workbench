@@ -26,13 +26,13 @@ export class WeaponCycle {
    * always finds ammunition, and a weapon that fires from its reserve alone (the flamethrower) never runs dry.
    */
   private readonly infinite: boolean;
-  constructor(profile: WeaponProfile, infinite = false) { this.profile=profile; this.infinite=infinite; this.clip = Math.max(0, profile.clipSize); this.reserve = profile.reserve; }
+  constructor(profile: WeaponProfile, infinite = false) { this.profile=profile; this.infinite=infinite || !!profile.energy; this.clip = Math.max(0, profile.clipSize); this.reserve = profile.reserve; }
   /** Seconds until a thrown weapon (see WeaponProfile.throwable) is back in the hand. */
   rechargeLeft = 0;
   get hasAmmo() { if (this.profile.throwable) return this.rechargeLeft <= 0; return this.profile.clipSize >= 0 ? this.clip >= this.profile.ammoPerShot : this.profile.reserve <= 0 || this.reserve >= this.profile.ammoPerShot; }
   /** What is worth telling the player of the weapon besides its ammunition: the seconds until a thrown one is back. */
   get statusText() { return this.profile.throwable && this.rechargeLeft > 0 ? `${Math.ceil(this.rechargeLeft)}s` : ""; }
-  get ammoText() { if (this.profile.throwable) return this.rechargeLeft > 0 ? `${Math.ceil(this.rechargeLeft)}s` : "1"; return this.profile.clipSize >= 0 ? `${this.clip} / ${this.reserve}` : this.profile.reserve > 0 ? `${this.reserve}` : ""; }
+  get ammoText() { if (this.profile.throwable) return this.rechargeLeft > 0 ? `${Math.ceil(this.rechargeLeft)}s` : "1"; return this.profile.energy ? `${this.clip}` : this.profile.clipSize >= 0 ? `${this.clip} / ${this.reserve}` : this.profile.reserve > 0 ? `${this.reserve}` : ""; }
   cancel() { this.phase = null; this.reloadQueued = false; this.events.length = 0;this.cancelCharge();this.incrementAmmo(); }
   /** The animation event that loads the next round (a weapon without a reload, like the bow); switching away completes it so the weapon is never stuck empty. */
   private incrementAmmo() {

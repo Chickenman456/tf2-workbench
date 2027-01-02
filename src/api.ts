@@ -263,6 +263,12 @@ export interface WeaponProfile {
   healing?: {system:string;systemCharged:string;chargedEffect:string;range:number;rate:number;chargeType:number;uberRate:number;overhealUberRate:number;uberTime:number;overheal:number;overhealDecay:number;healSound:string;detachSound:string} | null;
   /** The item's third-person activity replacements (`ACT_MP_ATTACK_STAND_MELEE_SECONDARY` -> `ACT_MP_ATTACK_STAND_ITEM1_SECONDARY`), upper case. */
   animReplacement?: Record<string,string>;
+  /** An energy weapon (the Cow Mangler, the Righteous Bison, the Pomson): four shots, recharged one a reload, no ammunition. */
+  energy?: boolean;
+  /** Who it kills dissolves (TF_DMG_CUSTOM_PLASMA). */
+  plasma?: boolean;
+  /** The item's anim_slot (PRIMARY2, SECONDARY2, ...), upper case; empty: by its slot. */
+  animSlot?: string;
   /** The particle system of a hitscan weapon's tracer (`bullet_pistol_tracer01_red`), empty for none. */
   tracer?: string;
   /**

@@ -49,6 +49,11 @@ export class ArticulatedRagdoll {
   private worldMatrices:T.Matrix4[]=[];
   private poseOut:{pos:Float32Array;quat:Float32Array}|null=null;
   sleeping=false;
+  /**
+   * Dissolving (C_EntityDissolve's motion controller on a plasma kill's ragdoll): gravity undone and a little more (1.02 g up: it
+   * floats), and any body faster than 50 units/s slowed by up to 40 units/s a VPhysics step (C_EntityDissolve::Simulate).
+   */
+  dissolving=false;
   /** A body held where an arrow nailed it to a wall (StickRagdollNowTF freezes the bone it hit); the rest hangs from it. */
   private pinned:{body:Body;at:T.Vector3;q:T.Quaternion}|null=null;
   /** Called with the point where the body lands on the floor, at most every 0.1 s (the game throttles a prop's touches the same way); gibs use it to splash blood. */
@@ -305,7 +310,10 @@ export class ArticulatedRagdoll {
       if(this.quiet>.75 || this.age>=20){this.sleeping=true;this.remainder=0;break;}continue;
     }
     for(let i=0;i<this.bodies.length;i++){this.fallSpeed[i]=this.bodies[i].v.z;this.previousP[i].copy(this.bodies[i].p);this.previousQ[i].copy(this.bodies[i].q);this.riseBefore[i]=Math.max(0,this.bodies[i].v.z);this.floorPush[i]=0;}
-    for(const b of this.bodies){b.v.z-=800*H;b.p.addScaledVector(b.v,H);turn(b,va.copy(b.w).multiplyScalar(H));}
+    for(const b of this.bodies){
+      if(this.dissolving){b.v.z+=0.02*800*H;const speed=b.v.length();if(speed>50)b.v.multiplyScalar((speed-Math.min(speed-50,40*H*66))/speed);}
+      else b.v.z-=800*H;
+      b.p.addScaledVector(b.v,H);turn(b,va.copy(b.w).multiplyScalar(H));}
     this.hold();
     for(let pass=0;pass<passes;pass++){
       for(const j of this.joints){this.limit(j);this.anchor(j);}
@@ -327,6 +335,6 @@ export class ArticulatedRagdoll {
       // (the ground's friction, Coulomb's as VPhysics' contacts have it: what slides along the floor loses up to FRICTION times the push
       // the floor gave it that step, the default surface's 0.8)
       if(ground){const push=Math.max(this.floorPush[i]/H,800*H),slide=Math.hypot(b.v.x,b.v.y);if(slide>1e-6){const keep=Math.max(0,slide-FRICTION*push)/slide;b.v.x*=keep;b.v.y*=keep;}}speed=Math.max(speed,b.v.length(),b.w.length()*5);
-    });this.quiet=speed<3?this.quiet+H:0;if(this.quiet>.75 || this.age>=20){this.sleeping=true;this.remainder=0;break;}
+    });this.quiet=speed<3 && !this.dissolving?this.quiet+H:0;if(this.quiet>.75 || (this.age>=20 && !this.dissolving)){this.sleeping=true;this.remainder=0;break;}
   }return true;}
 }

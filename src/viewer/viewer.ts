@@ -370,7 +370,7 @@ export class Viewer {
    * Damage to a character (CTFPlayer::OnTakeDamage): its health goes down; at 0 it dies (Event_Killed): burst by a blast that leaves it at
    * -10 or less (CTFPlayer::ShouldGib), else ragdolled under the hit's force on the bone it struck. Ubercharged: nothing.
    */
-  hurtActor(victim:Actor,amount:number,hit:{kind:"generic"|"melee"|"blast";direction:THREE.Vector3;point?:THREE.Vector3;force?:THREE.Vector3;bone?:number;floor:number;load?:ShellLoader;blood?:boolean;group?:number;burn?:boolean;throughUber?:boolean;velocity?:THREE.Vector3;attacker?:Actor;custom?:"headshot"|"backstab"}):boolean{
+  hurtActor(victim:Actor,amount:number,hit:{kind:"generic"|"melee"|"blast";direction:THREE.Vector3;point?:THREE.Vector3;force?:THREE.Vector3;bone?:number;floor:number;load?:ShellLoader;blood?:boolean;group?:number;burn?:boolean;throughUber?:boolean;velocity?:THREE.Vector3;attacker?:Actor;custom?:"headshot"|"backstab"|"plasma"}):boolean{
     // (a trigger_hurt kills through an ÜberCharge: CTFPlayer::OnTakeDamage's bAllowDamage, TF_DMG_CUSTOM_TRIGGER_HURT)
     if(!this.hitReactionsEnabled || (victim.conditions.uber && !hit.throughUber) || amount<=0)return false;
     // (a teammate's attack does nothing with friendly fire off: CTFGameRules::FPlayerCanTakeDamage; his own blast hurts him)
@@ -400,7 +400,9 @@ export class Viewer {
       return true;
     }
     if(left>0){if(hit.point && hit.blood!==false)reactions.bleed(hit.point,hit.direction);this.onCharacterHurt(victim,amount,{group:hit.group,burn:hit.burn});return false;}
-    if(hit.kind==="blast" && left<=-10 && hit.load)reactions.burst(victim,hit.direction,hit.floor,hit.load,hit.blood!==false);
+    // (a plasma kill is never gibs: C_TFRagdoll's TF_DMG_CUSTOM_PLASMA, m_bGib false; he dissolves, TFPlayer.Dissolve)
+    if(hit.custom==="plasma")void startSoundEntry("TFPlayer.Dissolve");
+    if(hit.kind==="blast" && left<=-10 && hit.load && hit.custom!=="plasma")reactions.burst(victim,hit.direction,hit.floor,hit.load,hit.blood!==false);
     else reactions.ragdoll(victim,hit.direction,hit.floor,hit.blood===false?undefined:hit.point,hit.kind==="melee"?"melee":"generic",hit.force,hit.bone ?? -1,hit.velocity,hit.custom);
     return true;
   }
@@ -2796,7 +2798,7 @@ void main() {
     reactions.blastCorpses(position,radius,damage);
     reactions.blastVictims(owner,position,radius).forEach(({actor,direction,distance,centre},i)=>{
       const amount=blastDamage(damage,actor===enemy?0:Math.min(distance,radius),radius,from.distanceTo(centre),hurt ?? {distanceMod:true,noClose:false,variance:"rocket",sniper:false});
-      this.hurtActor(actor,amount,{kind:"blast",direction,point:centre,force:direction.clone().multiplyScalar(blastForce(amount)),floor,load,blood:i<HitReactions.BLOOD_PER_EXPLOSION,attacker:owner});
+      this.hurtActor(actor,amount,{kind:"blast",direction,point:centre,force:direction.clone().multiplyScalar(blastForce(amount)),floor,load,blood:i<HitReactions.BLOOD_PER_EXPLOSION,attacker:owner,custom:profile.plasma?"plasma":undefined});
     });
   }
   private readonly flameVictims:Actor[]=[];

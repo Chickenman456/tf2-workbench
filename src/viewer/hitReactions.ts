@@ -99,7 +99,7 @@ const BDAY_GIBS=["models/effects/bday_gib01.mdl","models/effects/bday_gib02.mdl"
   ...["balloon","burger","boot","bolt","can","clock","fish","gear1","gear2","gear3","gear4","gear5","hubcap","licenseplate","spring1","spring2","teeth","tire"].map(n=>`models/player/gibs/gibs_${n}.mdl`)];
 /** Everything about one gib model that does not depend on the victim: loaded once and shared by every character that bursts into it. */
 interface GibAsset {model:ModelData;materials:Map<string,MaterialData|null>;metadata:ParticleModelInfo;physics:ModelPhysics;rig:Rig;surfaceprop:string;meshes:{mesh:ModelData["bodyParts"][number]["models"][number]["meshes"][number];geo:THREE.BufferGeometry}[]}
-interface Reaction {/** whether its animation looped (a death sequence plays once) */loopAll?:boolean;/** a death sequence playing before the ragdoll (its length and how far in) */dying?:{until:number;age:number;floor:number};dropped?:boolean;actor:Actor;clip:Actor["playback"]["clip"];time:number;playing:boolean;hidden:boolean;rootInverse:THREE.Matrix4;ragdoll?:SkeletonRagdoll|ArticulatedRagdoll;pieces:Piece[];savedPose:ReturnType<Actor["snapshotCustomPose"]>;floor:number}
+interface Reaction {/** dissolving (a plasma kill): seconds since it began, its colour (linear), its meshes' own materials while it wears copies */dissolve?:{age:number;color:THREE.Color;own:[THREE.Mesh,THREE.Material][]};/** whether its animation looped (a death sequence plays once) */loopAll?:boolean;/** a death sequence playing before the ragdoll (its length and how far in) */dying?:{until:number;age:number;floor:number};dropped?:boolean;actor:Actor;clip:Actor["playback"]["clip"];time:number;playing:boolean;hidden:boolean;rootInverse:THREE.Matrix4;ragdoll?:SkeletonRagdoll|ArticulatedRagdoll;pieces:Piece[];savedPose:ReturnType<Actor["snapshotCustomPose"]>;floor:number}
 export class HitReactions {
   enabled=true;
   frozen=false;
@@ -274,7 +274,7 @@ export class HitReactions {
   original(actor:Actor){const e=this.entries.get(actor);return e ? {pose:e.savedPose,time:e.time,playing:e.playing} : null;}
   has(actor:Actor){return this.entries.has(actor);}
   /** Whether some ragdoll or gib is still moving (their skeletons move without their meshes' transforms changing, which the shadow pass cannot see). */
-  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.dying)return true;if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
+  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.dying || (e.dissolve && e.dissolve.age<2.1))return true;if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
   /** Releases the shared gib geometry (the scene is being torn down). */
   dispose(){this.disposed=true;this.reset();for(const geo of this.gibGeometries)geo.dispose();this.gibGeometries=[];this.gibAssets.clear();}
   setEnabled(enabled:boolean){this.enabled=enabled;if(!enabled)this.reset();}
@@ -288,7 +288,7 @@ export class HitReactions {
    */
   private loose:Reaction[]=[];
   /** `keepGibs`: his pieces stay where they lie (he respawns), not taken away with him. */
-  remove(actor:Actor,keepGibs=false){const e=this.entries.get(actor);if(!e)return;this.entries.delete(actor);
+  remove(actor:Actor,keepGibs=false){const e=this.entries.get(actor);if(!e)return;this.entries.delete(actor);if(e.dissolve)this.undissolve(e);
     if(keepGibs && e.pieces.length){this.loose.push({...e,ragdoll:undefined,pieces:e.pieces});e.pieces=[];}this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;if(e.loopAll!==undefined)actor.playback.loopAll=e.loopAll;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
   /** The floor under a character where it stands (Source z), for its ragdoll and gibs to land on; null: the floor the caller gave. */
   groundOf:((actor:Actor)=>number|null)|null=null;
@@ -444,7 +444,7 @@ export class HitReactions {
    * was (`velocity`, Source units a second: the game gives it the player's own; still when not given), under the damage force of what killed it, `force` (kg·in/s; a bullet's 2400 along `direction` when not
    * given) on the body of the bone it struck (`bone`, the force bone; -1: the pelvis), each axis clamped to ±15000 as the player keeps it.
    */
-  ragdoll(actor:Actor,direction:THREE.Vector3,floor:number,hitPosition?:THREE.Vector3,how:"generic"|"melee"="generic",force?:THREE.Vector3,bone=-1,velocity=new THREE.Vector3(),custom?:"headshot"|"backstab"){
+  ragdoll(actor:Actor,direction:THREE.Vector3,floor:number,hitPosition?:THREE.Vector3,how:"generic"|"melee"="generic",force?:THREE.Vector3,bone=-1,velocity=new THREE.Vector3(),custom?:"headshot"|"backstab"|"plasma"){
     if(!this.enabled || this.has(actor) || !actor.particleModel)return;
     this.onDown?.(actor,how);
     const {entry,root}=this.begin(actor,floor);
@@ -452,14 +452,52 @@ export class HitReactions {
     if(hitPosition)this.blood(hitPosition.clone(),direction);
     // (a headshot or a backstab plays its death a quarter of the time, on the ground: C_TFRagdoll::CreateTFRagdoll's GetSequenceForDeath,
     // primary_death_headshot or _backstab, no force; the ragdoll takes over where it ends, C_TFRagdoll::FrameAdvance)
-    if(custom && root.elements[14]-floor<=4 && Math.random()<=0.25 && this.deathSequence){
-      const seconds=this.deathSequence(actor,custom==="headshot"?"primary_death_headshot":"primary_death_backstab");
+    // (a plasma kill dissolves him, C_TFRagdoll's m_bDissolving: his death, when there is one, is "dieviolent", in the air as well)
+    if(custom==="plasma")this.dissolve(actor,entry);
+    if(custom && (custom==="plasma" || root.elements[14]-floor<=4) && Math.random()<=0.25 && this.deathSequence){
+      const seconds=this.deathSequence(actor,custom==="headshot"?"primary_death_headshot":custom==="plasma"?"dieviolent":"primary_death_backstab");
       if(seconds!==null){entry.dying={until:seconds,age:0,floor};void this.dropWearables(actor,entry,root,direction,new THREE.Vector3(Math.random()*120,Math.random()*120,0).multiplyScalar(Math.PI/180),floor);void this.dropWeapon(actor,entry,root,floor);return;}
     }
     this.goLimp(actor,entry,root,direction,floor,force,bone,velocity,0.05);
     // (his droppable items fall off him as he ragdolls too: C_TFRagdoll::CreateWearableGibs, after the ragdoll, with a spin of its own)
     void this.dropWearables(actor,entry,root,direction,new THREE.Vector3(Math.random()*120,Math.random()*120,0).multiplyScalar(Math.PI/180),floor);
     void this.dropWeapon(actor,entry,root,floor);
+  }
+  /**
+   * A plasma kill's dissolve (C_TFRagdoll::DissolveEntity, C_EntityDissolve): his render colour the other team's weapon colour
+   * (TF_PARTICLE_WEAPON_RED_1 on a Blue, _BLUE_1 on a Red) going to black over the first second, then gone between 1.9 and 2 s; his
+   * cosmetics with him. Each mesh wears a copy of its material for it (the character's own are shared), its own back when he is.
+   */
+  private dissolve(actor:Actor,entry:Reaction){
+    const srgb=actor.particleTeam===1 ? [0.72,0.22,0.23] : [0.345,0.52,0.635];
+    const color=new THREE.Color().setRGB(srgb[0],srgb[1],srgb[2],THREE.SRGBColorSpace);
+    const own:[THREE.Mesh,THREE.Material][]=[];
+    for(const mesh of actor.meshes()){
+      const m=mesh.material as THREE.ShaderMaterial;
+      if(Array.isArray(m) || !m.uniforms?.uModulation || !m.uniforms?.uOpacity)continue;
+      const copy=m.clone();
+      // (the copy's uniforms are the original's, but for the three it changes: no textures of its own to send to the card)
+      copy.uniforms={...m.uniforms,uModulation:{value:(m.uniforms.uModulation.value as THREE.Vector3).clone()},uOpacity:{value:m.uniforms.uOpacity.value},uAlphaOpaque:{value:m.uniforms.uAlphaOpaque?.value ?? false}};
+      copy.userData={...m.userData,dissolveBase:(m.uniforms.uModulation.value as THREE.Vector3).clone(),dissolveOpacity:m.uniforms.uOpacity.value};
+      own.push([mesh,m]);mesh.material=copy;
+    }
+    entry.dissolve={age:0,color,own};
+    this.stepDissolve(entry,0);
+  }
+  private stepDissolve(entry:Reaction,dt:number){
+    const d=entry.dissolve!;d.age+=dt;
+    const fadeIn=Math.min(1,d.age/1),keep=1-Math.min(1,Math.max(0,(d.age-1.9)/0.1));
+    for(const [mesh] of d.own){
+      const m=mesh.material as THREE.ShaderMaterial,base=m.userData.dissolveBase as THREE.Vector3;
+      (m.uniforms.uModulation.value as THREE.Vector3).set(base.x*d.color.r*(1-fadeIn),base.y*d.color.g*(1-fadeIn),base.z*d.color.b*(1-fadeIn));
+      m.uniforms.uOpacity.value=m.userData.dissolveOpacity*keep;
+      if(keep<1 && !m.transparent){m.transparent=true;m.depthWrite=false;m.uniforms.uAlphaOpaque.value=false;}
+    }
+    if(keep<=0)entry.actor.setReactionHidden(true);
+  }
+  private undissolve(entry:Reaction){
+    for(const [mesh,m] of entry.dissolve?.own ?? []){(mesh.material as THREE.Material).dispose();mesh.material=m;}
+    entry.dissolve=undefined;
   }
   /**
    * Plays a death sequence on a character (by name) and gives its length in seconds; null: it has none. Set by the viewer's owner.
@@ -504,7 +542,7 @@ export class HitReactions {
     const push=(force ?? direction.clone().normalize().multiplyScalar(BULLET_FORCE)).clone().clampScalar(-FORCE_CLAMP,FORCE_CLAMP);
     const physics=this.physics.get(actor.particleModel!.path);
     const back=this.bonesBack(actor,boneDt);
-    if(physics?.solids.length){const ragdoll=this.inWorld(new ArticulatedRagdoll(actor.particleModel!,frames,physics,velocity,this.worldOf?.()?floor-4096:floor,undefined,back ?? undefined));ragdoll.push(bone>=0?bone:0,push);entry.ragdoll=ragdoll;}
+    if(physics?.solids.length){const ragdoll=this.inWorld(new ArticulatedRagdoll(actor.particleModel!,frames,physics,velocity,this.worldOf?.()?floor-4096:floor,undefined,back ?? undefined));ragdoll.push(bone>=0?bone:0,push);ragdoll.dissolving=!!entry.dissolve;entry.ragdoll=ragdoll;}
     // (no physics: the whole body takes the push, as a character of about 100 kg)
     else entry.ragdoll=new SkeletonRagdoll(frames,bones.map(b=>b.parent),push.divideScalar(100).add(velocity),floor,bones.map(b=>b.name));
   }
@@ -668,6 +706,7 @@ export class HitReactions {
     let awake=0;for(const e of this.entries.values()){if(e.ragdoll instanceof ArticulatedRagdoll && !e.ragdoll.sleeping)awake++;for(const p of e.pieces)if(p.simulation && p.simulation.joints.length && !p.simulation.sleeping)awake++;}
     const passes=awake<=4?SOLVER_PASSES:awake<=8?16:10;
     for(const e of this.entries.values()){
+      if(e.dissolve && e.dissolve.age<2.1)this.stepDissolve(e,dt);
       // (a death sequence played out: the ragdoll from where it ends, no force, the limbs as it moved them 0.1 s back)
       if(e.dying){e.dying.age+=dt;if(e.dying.age>=e.dying.until){const floor=e.dying.floor;e.dying=undefined;e.actor.playback.playing=false;
         const root=TO_SOURCE.clone().multiply(e.actor.particleRootFrame());e.rootInverse=root.clone().invert();

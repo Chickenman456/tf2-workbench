@@ -446,6 +446,30 @@ export function findAction(names: ReadonlyMap<string, number>, action: PlayActio
  * bugle call) and the class model's sequence with that activity plays. Null when the item rewrites no attack of its sets (the usual case).
  * `team` picks the sequence of the team when the model has one for each (`item1_buglecall_red` / `_blue`).
  */
+/**
+ * A reload's third-person gestures by their activities: ACT_MP_RELOAD_<stance> (and its _LOOP and _END) as the item's
+ * animation_replacement turns it (the Pomson's SECONDARY2), else as the acttable of its anim_slot does (CTFWeaponBase's
+ * s_acttablePrimary2: the Cow Mangler's PRIMARY_ALT; s_acttableSecondary2: the Righteous Bison's SECONDARY2). Null: neither says,
+ * or the model has none of it (the names then).
+ */
+export function findReloadActs(activities: ReadonlyMap<string, number[]>, replacement: Readonly<Record<string, string>> | undefined, animSlot: string,
+  crouching: boolean, airborne: boolean): number[] | null {
+  const table = (act: string): string | undefined => {
+    const m = /^(ACT_MP_RELOAD_[A-Z]+?)(_LOOP|_END)?$/.exec(act);
+    if (!m) return undefined;
+    const part = m[2] ?? "";
+    return animSlot === "PRIMARY2" ? `${m[1]}_PRIMARY${part}_ALT` : animSlot === "SECONDARY2" ? `${m[1]}_SECONDARY2${part}` : undefined;
+  };
+  const of = (act: string) => replacement?.[act] ?? table(act);
+  for (const stance of airborne ? ["AIRWALK", "STAND"] : crouching ? ["CROUCH", "STAND"] : ["STAND"]) {
+    const base = `ACT_MP_RELOAD_${stance}`, first = of(base);
+    const start = first ? activities.get(first)?.[0] : undefined;
+    if (start === undefined) continue;
+    const loop = activities.get(of(`${base}_LOOP`) ?? "")?.[0], end = activities.get(of(`${base}_END`) ?? "")?.[0];
+    return loop !== undefined && end !== undefined ? [start, loop, end] : [start];
+  }
+  return null;
+}
 export function findReplacedAttack(activities: ReadonlyMap<string, number[]>, names: ReadonlyMap<string, number>, replacement: Readonly<Record<string, string>> | undefined,
   sets: readonly string[], crouching: boolean, airborne: boolean, team: number): number | null {
   if (!replacement) return null;

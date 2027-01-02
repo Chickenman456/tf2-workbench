@@ -335,6 +335,10 @@ export class Viewer {
   }
   /** Plays a death sequence on a character (by name), giving its length in seconds (null: it has none): set by the tab. */
   deathSequence:((actor:Actor,name:string)=>number|null)|null=null;
+  /** Whether a character plays its death sequence now (see deathSequence). */
+  isDying(actor:Actor){return this.reactions?.dying(actor) ?? false;}
+  /** A character's death sequence is playing from now (its clip came in). */
+  dyingStarted(actor:Actor){this.reactions?.dyingStarted(actor);}
   selfRagdoll(actor:Actor,direction:THREE.Vector3,floor:number){this.reactionSystem().ragdoll(actor,direction,floor);}
   selfExplode(actor:Actor,direction:THREE.Vector3,floor:number,load:ShellLoader){this.reactionSystem().explodeActor(actor,direction,floor,load);}
   setHitReactions(enabled:boolean){this.hitReactionsEnabled=enabled;this.reactions?.setEnabled(enabled);}

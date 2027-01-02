@@ -9960,8 +9960,12 @@ export function createViewTab(els: Els) {
     // (a headshot's or a backstab's death: its sequence played to its end before he goes limp, C_TFRagdoll::CreateTFRagdoll)
     v.deathSequence=(actor,name)=>{
       const x=entities.find(en=>en.actor===actor),q=x?.anim.info?.sequences.find(s=>s.name.toLowerCase()===name);
-      if(!x || !q || q.frames<2) return null;
-      anim.select(actor,x.anim,q.index);actor.playback.loopAll=false;actor.playback.playing=true;
+      if(!x || !q || q.frames<2 || !x.anim.modelPath) return null;
+      // (its clip put on the character alone: what the character was playing stays his, and is his again when he spawns)
+      void bakeClip(x.anim.modelPath,q.index,x.anim.encoded,x.anim.targetPath).then(clip=>{
+        if(!v.isDying(actor)) return;
+        actor.setClip(clip);actor.playback.loopAll=false;actor.playback.time=0;actor.playback.playing=true;v.dyingStarted(actor);
+      }).catch(()=>{});
       return (q.frames-1)/Math.max(1,q.fps);
     };
     v.onCharacterDown=(actor,how)=>{

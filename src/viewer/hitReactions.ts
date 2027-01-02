@@ -464,6 +464,10 @@ export class HitReactions {
    * Plays a death sequence on a character (by name) and gives its length in seconds; null: it has none. Set by the viewer's owner.
    */
   deathSequence:((actor:Actor,name:string)=>number|null)|null=null;
+  /** Whether a character is playing its death sequence, before its ragdoll. */
+  dying(actor:Actor){return !!this.entries.get(actor)?.dying;}
+  /** Its death sequence has come in and plays from now: the ragdoll waits its whole length from here. */
+  dyingStarted(actor:Actor){const d=this.entries.get(actor)?.dying;if(d)d.age=0;}
   /**
    * The bones of each character a little while back (world, Source space), kept every frame: a ragdoll starts with the speed its animation
    * gave each limb (C_BaseAnimating::GetRagdollInitBoneArrays: the bones boneDt earlier, RagdollApplyAnimationAsVelocity).

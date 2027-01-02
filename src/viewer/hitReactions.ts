@@ -99,7 +99,7 @@ const BDAY_GIBS=["models/effects/bday_gib01.mdl","models/effects/bday_gib02.mdl"
   ...["balloon","burger","boot","bolt","can","clock","fish","gear1","gear2","gear3","gear4","gear5","hubcap","licenseplate","spring1","spring2","teeth","tire"].map(n=>`models/player/gibs/gibs_${n}.mdl`)];
 /** Everything about one gib model that does not depend on the victim: loaded once and shared by every character that bursts into it. */
 interface GibAsset {model:ModelData;materials:Map<string,MaterialData|null>;metadata:ParticleModelInfo;physics:ModelPhysics;rig:Rig;surfaceprop:string;meshes:{mesh:ModelData["bodyParts"][number]["models"][number]["meshes"][number];geo:THREE.BufferGeometry}[]}
-interface Reaction {/** a death sequence playing before the ragdoll (its length and how far in) */dying?:{until:number;age:number;floor:number};dropped?:boolean;actor:Actor;clip:Actor["playback"]["clip"];time:number;playing:boolean;hidden:boolean;rootInverse:THREE.Matrix4;ragdoll?:SkeletonRagdoll|ArticulatedRagdoll;pieces:Piece[];savedPose:ReturnType<Actor["snapshotCustomPose"]>;floor:number}
+interface Reaction {/** whether its animation looped (a death sequence plays once) */loopAll?:boolean;/** a death sequence playing before the ragdoll (its length and how far in) */dying?:{until:number;age:number;floor:number};dropped?:boolean;actor:Actor;clip:Actor["playback"]["clip"];time:number;playing:boolean;hidden:boolean;rootInverse:THREE.Matrix4;ragdoll?:SkeletonRagdoll|ArticulatedRagdoll;pieces:Piece[];savedPose:ReturnType<Actor["snapshotCustomPose"]>;floor:number}
 export class HitReactions {
   enabled=true;
   frozen=false;
@@ -289,7 +289,7 @@ export class HitReactions {
   private loose:Reaction[]=[];
   /** `keepGibs`: his pieces stay where they lie (he respawns), not taken away with him. */
   remove(actor:Actor,keepGibs=false){const e=this.entries.get(actor);if(!e)return;this.entries.delete(actor);
-    if(keepGibs && e.pieces.length){this.loose.push({...e,ragdoll:undefined,pieces:e.pieces});e.pieces=[];}this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
+    if(keepGibs && e.pieces.length){this.loose.push({...e,ragdoll:undefined,pieces:e.pieces});e.pieces=[];}this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;if(e.loopAll!==undefined)actor.playback.loopAll=e.loopAll;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
   /** The floor under a character where it stands (Source z), for its ragdoll and gibs to land on; null: the floor the caller gave. */
   groundOf:((actor:Actor)=>number|null)|null=null;
   /**
@@ -302,7 +302,7 @@ export class HitReactions {
   private begin(actor:Actor,floor:number){
     const root=TO_SOURCE.clone().multiply(actor.particleRootFrame());
     floor=this.groundOf?.(actor) ?? floor;
-    const entry:Reaction={actor,clip:actor.playback.clip,time:actor.playback.time,playing:actor.playback.playing,hidden:false,rootInverse:root.clone().invert(),pieces:[],savedPose:actor.snapshotCustomPose(),floor};
+    const entry:Reaction={actor,loopAll:actor.playback.loopAll,clip:actor.playback.clip,time:actor.playback.time,playing:actor.playback.playing,hidden:false,rootInverse:root.clone().invert(),pieces:[],savedPose:actor.snapshotCustomPose(),floor};
     // (his taunt props are gone as he goes down: the ragdoll has his wearables only, and the taunt ends with him)
     this.entries.set(actor,entry);actor.playback.playing=false;actor.setTauntPropsGone?.(true);return {entry,root};
   }

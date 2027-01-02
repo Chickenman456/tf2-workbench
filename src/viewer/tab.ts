@@ -9819,6 +9819,7 @@ export function createViewTab(els: Els) {
     /** The player's medigun (medigun.ts), the last one he held (its charge stays while it is put away), the patient its beam is on this frame. */
     const medigun=new Medigun(),overheal=new Overheal();
     let backstabVictim:Actor|null=null;
+    const crosshairSize=new THREE.Vector2();
     let medigunSpec:MedigunSpec|null=null,medigunPatient:Actor|null=null,medigunLast=performance.now()/1000;
     let healLoop:Promise<{stop():void}|null>|null=null,chargedLoop:Promise<{stop():void}|null>|null=null;
     const stopLoop=(p:Promise<{stop():void}|null>|null)=>{void p?.then(x=>x?.stop());};
@@ -10768,7 +10769,7 @@ export function createViewTab(els: Els) {
       turnTauntCamera: (yaw, pitch) => v.turnTauntCamera(yaw, pitch),
       // (as what the game mode made him: a robot stays a robot, a zombie a zombie; a Hale stays himself)
       switchClass: (index) => { const c = CLASSES[index]; const to = c && sameKindAs(e.cls, c[2], c[1]); if (to && selected === e && e.cls !== to) pick(to); },
-      onAmmo: text => {ammoLabel.textContent=text;},
+      onAmmo: text => {if(ammoLabel.textContent!==text) ammoLabel.textContent=text;},
       // the arrow on the floor in front of the character shows which way it faces (from a still view: behind it or in its eyes, the
       // view itself does)
       // (MovespeedTrait: 1.4 times as fast at full health, up to 2.6 times as he loses it)
@@ -10802,7 +10803,8 @@ export function createViewTab(els: Els) {
         const mode = v.following?.actor === e.actor ? v.following.mode : null;
         // the held weapon's crosshair in the middle of the view, in his eyes, zoomed in too (CHudTFCrosshair: not while taunting)
         const xhair = mode === "first" && !v.inTauntCamera && !v.isDamaged(e.actor) && !settings().playHideGameUi && e.held ? profiles.get(e.held.id)?.crosshair ?? null : null;
-        setCrosshair(xhair, [v.renderer.domElement.clientWidth, v.renderer.domElement.clientHeight]);
+        // (the renderer's own size: reading the canvas's clientWidth made the page lay itself out again in the middle of every frame)
+        { const size = v.renderer.getSize(crosshairSize); setCrosshair(xhair, [size.x, size.y]); }
         if (mode === "behind" || mode === "first" || !settings().playFacingArrow) { v.setFacingMarker(null); return; }
         const reach = v.frameRadius;
         v.setFacingMarker({ x: x + Math.sin(yaw) * reach * 0.95, z: z + Math.cos(yaw) * reach * 0.95, yaw, size: reach * 0.32 });

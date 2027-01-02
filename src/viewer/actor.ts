@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Playback, Rig, SOURCE_TO_VIEWER, type ClipMix } from "./animator";
 import { eyeFragmentShader } from "./eyeShader";
-import { applyMeshFlexes, runFlexRules, type FlexGlobals } from "./flex";
+import { applyMeshFlexes, flexesMoved, runFlexRules, type FlexGlobals } from "./flex";
 import { GeometryCache, buildGeometry } from "./geometryCache";
 import { LOOK_DISTANCE, viewTargetLocal } from "./gaze";
 import { JiggleBone, type JiggleParams } from "./jiggle";
@@ -25,6 +25,8 @@ interface FlexMesh {
   owner: ModelData;
   position: THREE.BufferAttribute;
   normal: THREE.BufferAttribute;
+  /** the strengths its flexes were last put on at (see flexesMoved) */
+  applied?: Float32Array;
 }
 
 /** A bonemerged model: its materials' paint and team skin, and optionally its own animation for the bones the class lacks. */
@@ -1608,6 +1610,9 @@ export class Actor {
         if (fm.owner === this.classData) this.applyEyelids(w);
         weights.set(fm.owner, w);
       }
+      const moved = flexesMoved(fm.data, w, fm.applied ?? null);
+      if (!moved) continue;
+      fm.applied = moved;
       applyMeshFlexes(fm.data, w, fm.position.array as Float32Array, fm.normal.array as Float32Array);
       fm.position.needsUpdate = true;
       fm.normal.needsUpdate = true;

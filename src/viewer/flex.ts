@@ -125,6 +125,22 @@ export function flexRamp(w: number, t: readonly [number, number, number, number]
  * Writes a mesh's flexed positions and normals into `positions` / `normals` (copies of the bind pose
  * are taken from `mesh`). Returns whether any flex was active.
  */
+/**
+ * Each flex's strength on a mesh at these weights (and its pair's, for a stereo flex), kept in `last`: whether any moved by more than
+ * `by` since `last` was written. A face worked out again over the whole head mesh on the CPU for a change too small to see (the eyelids
+ * following the camera by a hair each frame) cost every character a full pass and upload a frame.
+ */
+export function flexesMoved(mesh: MeshData, weights: Float32Array, last: Float32Array | null, by = 0.01): Float32Array | null {
+  const now = new Float32Array(mesh.flexes.length * 2);
+  let moved = !last || last.length !== now.length;
+  mesh.flexes.forEach((f, i) => {
+    now[i * 2] = flexRamp(weights[f.desc] ?? 0, f.targets);
+    now[i * 2 + 1] = f.pair != null ? flexRamp(weights[f.pair] ?? 0, f.targets) : 0;
+    if (!moved && (Math.abs(now[i * 2] - last![i * 2]) > by || Math.abs(now[i * 2 + 1] - last![i * 2 + 1]) > by)) moved = true;
+  });
+  return moved ? now : null;
+}
+
 export function applyMeshFlexes(mesh: MeshData, weights: Float32Array, positions: Float32Array, normals: Float32Array): boolean {
   positions.set(mesh.positions);
   normals.set(mesh.normals);

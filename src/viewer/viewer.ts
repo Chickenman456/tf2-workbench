@@ -4908,12 +4908,22 @@ void main() {
   private shadowView(pass: () => void) {
     const vm = this.viewmodelShown ? this.vmActor : null;
     vm?.shadowPass(false);
-    try { pass(); } finally { if (vm) vm.shadowPass(true); }
+    try { this.oneMatrixUpdate(pass); } finally { if (vm) vm.shadowPass(true); }
+  }
+  /**
+   * Runs passes that each draw the scene (the ground shadows, one a character; the lights' shadows) over one update of the scene's
+   * matrices: each render updated the whole scene graph again (the gizmos' too), over and over in a frame.
+   */
+  private oneMatrixUpdate(pass: () => void) {
+    const scene = this.scene, auto = scene.matrixWorldAutoUpdate;
+    if (auto) scene.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+    try { pass(); } finally { scene.matrixWorldAutoUpdate = auto; }
   }
 
   private renderLightShadows(moved: boolean) {
     const ext = this.liveExtent();
-    this.lightingRenderer.render(this.renderer, this.scene, new THREE.Vector3(ext.cx, ext.cy, ext.cz), ext.radius, this.lightShadowExclude(), moved);
+    this.oneMatrixUpdate(() => this.lightingRenderer.render(this.renderer, this.scene, new THREE.Vector3(ext.cx, ext.cy, ext.cz), ext.radius, this.lightShadowExclude(), moved));
   }
 
   private fixedVerticalFov: number | null = null;

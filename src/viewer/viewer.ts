@@ -370,7 +370,7 @@ export class Viewer {
    * Damage to a character (CTFPlayer::OnTakeDamage): its health goes down; at 0 it dies (Event_Killed): burst by a blast that leaves it at
    * -10 or less (CTFPlayer::ShouldGib), else ragdolled under the hit's force on the bone it struck. Ubercharged: nothing.
    */
-  hurtActor(victim:Actor,amount:number,hit:{kind:"generic"|"melee"|"blast";direction:THREE.Vector3;point?:THREE.Vector3;force?:THREE.Vector3;bone?:number;floor:number;load?:ShellLoader;blood?:boolean;group?:number;burn?:boolean;throughUber?:boolean;velocity?:THREE.Vector3;attacker?:Actor;custom?:"headshot"|"backstab"|"plasma"}):boolean{
+  hurtActor(victim:Actor,amount:number,hit:{kind:"generic"|"melee"|"blast";direction:THREE.Vector3;point?:THREE.Vector3;force?:THREE.Vector3;bone?:number;floor:number;load?:ShellLoader;blood?:boolean;group?:number;burn?:boolean;throughUber?:boolean;velocity?:THREE.Vector3;attacker?:Actor;custom?:"headshot"|"backstab"|"plasma"|"ash"}):boolean{
     // (a trigger_hurt kills through an ÜberCharge: CTFPlayer::OnTakeDamage's bAllowDamage, TF_DMG_CUSTOM_TRIGGER_HURT)
     if(!this.hitReactionsEnabled || (victim.conditions.uber && !hit.throughUber) || amount<=0)return false;
     // (a teammate's attack does nothing with friendly fire off: CTFGameRules::FPlayerCanTakeDamage; his own blast hurts him)
@@ -402,7 +402,9 @@ export class Viewer {
     if(left>0){if(hit.point && hit.blood!==false)reactions.bleed(hit.point,hit.direction);this.onCharacterHurt(victim,amount,{group:hit.group,burn:hit.burn});return false;}
     // (a plasma kill is never gibs: C_TFRagdoll's TF_DMG_CUSTOM_PLASMA, m_bGib false; he dissolves, TFPlayer.Dissolve)
     if(hit.custom==="plasma")void startSoundEntry("TFPlayer.Dissolve");
-    if(hit.kind==="blast" && left<=-10 && hit.load && hit.custom!=="plasma")reactions.burst(victim,hit.direction,hit.floor,hit.load,hit.blood!==false);
+    // (burnt to ash: the cinders, drg_fiery_death on him, C_TFRagdoll::CreateTFRagdoll; the body goes half a second on, see HitReactions)
+    if(hit.custom==="ash")this.spellBurst("drg_fiery_death",{follow:victim},4);
+    if(hit.kind==="blast" && left<=-10 && hit.load && hit.custom!=="plasma" && hit.custom!=="ash")reactions.burst(victim,hit.direction,hit.floor,hit.load,hit.blood!==false);
     else reactions.ragdoll(victim,hit.direction,hit.floor,hit.blood===false?undefined:hit.point,hit.kind==="melee"?"melee":"generic",hit.force,hit.bone ?? -1,hit.velocity,hit.custom);
     return true;
   }
@@ -2730,7 +2732,7 @@ void main() {
     // (crit boosted: a critical shot, its projectile's crit trail, its tracer's)
     const effect=this.weaponEffects.get(actor)?.effect;effect?.shot(direction,charge,actor.critting);this.lastCharge.set(actor,charge);
     if(!effect) projectileReport(`no weapon effects to fire (${this.weaponEffects.has(actor) ? this.weaponStages.get(actor) ?? "being made" : "none made"})`);
-    if(effect?.profile?.weaponClass==="tf_weapon_flamethrower" && direction)this.igniteAlong(actor,effect.muzzlePosition,direction,effect.profile.hurt?.damage ?? 0,!!effect.profile.spells?.fire);
+    if(effect?.profile?.weaponClass==="tf_weapon_flamethrower" && direction)this.igniteAlong(actor,effect.muzzlePosition,direction,effect.profile.hurt?.damage ?? 0,!!effect.profile.spells?.fire,effect.profile.ash);
     if(effect?.profile?.hitscan && direction){
       const muzzle=effect.muzzlePosition;if(!muzzle)return;
       const profile=effect.profile,hurt=profile.hurt;
@@ -2817,7 +2819,7 @@ void main() {
     });
   }
   private readonly flameVictims:Actor[]=[];
-  private igniteAlong(owner:Actor,start:THREE.Vector3|null,direction:THREE.Vector3,damage=0,green=false){
+  private igniteAlong(owner:Actor,start:THREE.Vector3|null,direction:THREE.Vector3,damage=0,green=false,ash=false){
     // burning is damage: with Damage off nothing burns (like the bullets and the blades)
     if(!start || !this.hitReactionsEnabled)return;
     // the flame does not stop at the first character: everyone along the stream is set alight (the flame manager hits every player its box touches)
@@ -2826,7 +2828,7 @@ void main() {
       this.addTimedCondition(actor,"burning",/pyro/i.test(actor.particleModel?.path ?? "") ? 0.25 : 3);
       if(green)this.greenBurning.add(actor);else this.greenBurning.delete(actor);
       // (and the flame's own damage, each flame its share of the weapon's damage a second; it does not bleed)
-      if(damage>0)this.hurtActor(actor,damage,{kind:"generic",direction,force:direction.clone().normalize().multiplyScalar(200),floor:this.floorLevel(),blood:false,attacker:owner});
+      if(damage>0)this.hurtActor(actor,damage,{kind:"generic",direction,force:direction.clone().normalize().multiplyScalar(200),floor:this.floorLevel(),blood:false,attacker:owner,custom:ash?"ash":undefined});
     }
   }
   /** A melee weapon's swing at its hit time: what it struck ("flesh" a character, "world" a prop; null nothing), for the sound of it. */

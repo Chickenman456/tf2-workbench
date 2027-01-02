@@ -267,6 +267,8 @@ export interface WeaponProfile {
   energy?: boolean;
   /** Who it kills dissolves (TF_DMG_CUSTOM_PLASMA). */
   plasma?: boolean;
+  /** Who it kills burns to ash (ragdolls_become_ash: the Phlogistinator). */
+  ash?: boolean;
   /** The item's anim_slot (PRIMARY2, SECONDARY2, ...), upper case; empty: by its slot. */
   animSlot?: string;
   /** The particle system of a hitscan weapon's tracer (`bullet_pistol_tracer01_red`), empty for none. */

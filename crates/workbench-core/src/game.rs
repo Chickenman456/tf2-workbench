@@ -482,6 +482,8 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
     Ok(serde_json::json!({"punchAngle":num("PunchAngle",0.),"dontDrop":num("DontDrop",0.)>0.,"crosshair":crosshair,"sounds":sounds,"viewmodel":viewmodel,"flipViewmodel":value(&item,"flip_viewmodel")=="1","itemId":id,"hurt":hurt,"crit":crit,"spread":spread,"weaponClass":weapon_class,"clipSize":if clip<0. {-1} else if energy {clip as i32} else {(clip*attribute("mult_clipsize",1.)).round().max(0.) as i32},"energy":energy,
         // (who it kills dissolves: the energy projectiles' TF_DMG_CUSTOM_PLASMA, the Short Circuit's, and ragdolls_plasma_effect)
         "plasma":energy || weapon_class=="tf_weapon_mechanical_arm" || attribute("ragdolls_plasma_effect",0.)!=0.,
+        // (who it kills burns to ash: the Phlogistinator's ragdolls_become_ash, C_TFRagdoll's m_bBecomeAsh)
+        "ash":attribute("ragdolls_become_ash",0.)!=0.,
         "animSlot":value(&item,"anim_slot").to_uppercase(),
         "reserve":if energy {clip as i32} else {(reserve as f64*attribute(if ammo_type.eq_ignore_ascii_case("TF_AMMO_SECONDARY") {"mult_maxammo_secondary"} else {"mult_maxammo_primary"},1.)).round() as i32},
         "ammoPerShot":if flame {14.*0.02*attribute("mult_flame_ammopersec",1.)} else {num("AmmoPerShot",1.).max(1.)},

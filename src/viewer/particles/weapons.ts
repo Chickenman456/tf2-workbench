@@ -425,6 +425,21 @@ export class WeaponEffects {
       const drift=sim.drift(_drift),nodes=new Set(sim.walk());
       for(const draw of this.draws) if(nodes.has(draw.simulation as NativeRenderNode)) {draw.mesh.position.copy(drift);draw.mesh.updateMatrix();}
     }
+    // the medigun's beam from the muzzle as it moves: the helper's answer is a moment late, so its near end is carried on to the muzzle and
+    // the rest along it less and less, to none at the patient (a shear of the beam about its far end)
+    for(const sim of [this.healingSim,this.healingChargedSim]) {
+      if(!sim) continue;
+      const nodes=new Set<unknown>(sim.walk()),from=this.healingTarget ? sim.shownOrigin(_from) : null;
+      const m=_shear.identity();
+      if(from && this.healingTarget) {
+        const d=sim.drift(_drift),k=_axis.copy(this.healingTarget).sub(from),l2=k.lengthSq();
+        if(l2>1) {
+          k.multiplyScalar(-1/l2);const c=1-from.dot(k);
+          m.set(1+d.x*k.x,d.x*k.y,d.x*k.z,d.x*c, d.y*k.x,1+d.y*k.y,d.y*k.z,d.y*c, d.z*k.x,d.z*k.y,1+d.z*k.z,d.z*c, 0,0,0,1);
+        }
+      }
+      for(const draw of this.draws) if(nodes.has(draw.simulation)) {draw.mesh.matrixAutoUpdate=false;draw.mesh.matrix.copy(m);}
+    }
     this.group.updateWorldMatrix(true,true);for(const draw of this.draws) draw.update(camera);this.projectiles?.draw(camera);
   }
   get needsSceneDepth() {return this.draws.some(d=>d.needsSceneDepth);}
@@ -432,4 +447,4 @@ export class WeaponEffects {
   setSceneDepth(texture:THREE.Texture|null,camera:THREE.Camera,width:number,height:number,color:THREE.Texture|null=null) {for(const draw of this.draws) draw.setSceneDepth(texture,camera,width,height,color);}
   dispose() {this.disposed=true;this.projectiles?.dispose();for(const sim of this.sims) sim.dispose();for(const draw of this.draws) draw.dispose();for(const shell of this.shells) this.removeShell(shell);for(const geo of this.geometries) geo.dispose();this.group.removeFromParent();}
 }
-const _drift = new THREE.Vector3();
+const _drift = new THREE.Vector3(), _from = new THREE.Vector3(), _axis = new THREE.Vector3(), _shear = new THREE.Matrix4();

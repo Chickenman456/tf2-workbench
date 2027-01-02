@@ -167,6 +167,8 @@ export class NativeSimulation {
   drift(out = new THREE.Vector3()): THREE.Vector3 {
     return this.shown ? out.setFromMatrixPosition(this.cp()).sub(this.shownAt) : out.set(0, 0, 0);
   }
+  /** Where control point 0 was for the particles shown; null before the first. */
+  shownOrigin(out = new THREE.Vector3()): THREE.Vector3 | null { return this.shown ? out.copy(this.shownAt) : null; }
   /** Control point 0's whole frame for the particles shown (see driftFrame). */
   private readonly shownFrame = new THREE.Matrix4();
   /**

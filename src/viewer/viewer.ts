@@ -10,6 +10,7 @@ import { BloodDecals, loadDecalAssets } from "./particles/decals";
 import { decalGroup, impactDecalsOf, playSoundEntry, startSoundEntry, surfaceNamed, surfaceOf } from "./surfaces";
 import { soundGain } from "./mapSounds";
 import {HitReactions} from "./hitReactions";
+import {SniperDot} from "./sniperDot";
 import {rangeDamage,blastDamage,blastForce,BULLET_FORCE,MELEE_FORCE} from "./damage";
 import { bulletDirections } from "./spread";
 import { ImpactDebris } from "./particles/impactDebris";
@@ -310,6 +311,28 @@ export class Viewer {
   private hitReactionsEnabled=true;
   get damageEnabled(){return this.hitReactionsEnabled;}
   isDamaged(actor:Actor){return this.reactions?.has(actor) ?? false;}
+  private sniperDotSprite:SniperDot|null=null;
+  /**
+   * The player's own sniper dot (CSniperDot), while his rifle is zoomed (or the Classic charges, `classic`): in front of his eyes along
+   * `direction` (Source space), short of what it meets within 384 units, its inner sprite by the charge (0..1). Only in first person: the
+   * dot is not drawn with the third-person camera (CSniperDot::ShouldDraw). Null: none.
+   */
+  sniperDot(actor:Actor|null,direction?:THREE.Vector3,charge=0,classic=false){
+    if(!actor || !direction || this.firstPersonActor!==actor){this.sniperDotSprite?.update(null);return;}
+    const dot=this.sniperDotSprite ??= (()=>{const d=new SniperDot();this.scene.add(d.group);return d;})();
+    const start=this.camera.getWorldPosition(new THREE.Vector3()).applyMatrix4(SOURCE_TO_VIEWER.clone().invert());
+    const dir=direction.clone().normalize();
+    let reach=384;
+    const wall=this.worldHit(start,dir,reach) ?? this.floorHit(start,dir,reach);
+    if(wall) reach=Math.min(reach,wall.distance);
+    const hit=this.hitReactionsEnabled ? this.reactionSystem().trace(actor,start,start.clone().addScaledVector(dir,reach),0,undefined,true) : null;
+    if(hit) reach=Math.min(reach,start.distanceTo(hit.point));
+    const at=start.clone().addScaledVector(dir,reach-4);
+    // (the Classic charging unzoomed: twice as big, and bigger past 200 units so it is still seen)
+    let size=2;
+    if(classic){size=4;if(reach-4>200)size*=(reach-4)/200;}
+    dot.update(at.applyMatrix4(SOURCE_TO_VIEWER),size*new THREE.Vector3().setFromMatrixScale(SOURCE_TO_VIEWER).x,charge,actor.particleTeam);
+  }
   /** Plays a death sequence on a character (by name), giving its length in seconds (null: it has none): set by the tab. */
   deathSequence:((actor:Actor,name:string)=>number|null)|null=null;
   selfRagdoll(actor:Actor,direction:THREE.Vector3,floor:number){this.reactionSystem().ragdoll(actor,direction,floor);}

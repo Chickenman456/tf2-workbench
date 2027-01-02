@@ -9587,6 +9587,7 @@ export function createViewTab(els: Els) {
     const scene = await loadSceneCached(r.value).catch(() => null);
     const v = viewer;
     if (!scene || !v) return r.duration;
+    void playFaceScene(x, r.value, "pain", r.duration);
     const at = x.actor.offset.clone();
     for (const ev of scene.events.filter((ev) => ev.kind === "speak")) {
       const sound = scene.sounds[ev.params.toLowerCase()];
@@ -9860,12 +9861,41 @@ export function createViewTab(els: Els) {
     const painNext=new Map<Actor,number>();
     // (every class character's flinches read before the first hit, so none comes late or is missed)
     for(const x of entities) if(CLASSES.some(([, , g])=>g===gameClassOf(x.cls))) warmFlinches(x);
+    // each character's expression (CTFPlayer::UpdateExpression, PreThink): TLK_PLAYER_EXPRESSION's scene for his class and health (the
+    // idle's brow, a worried face under a quarter of his health), a new one as the last ends, or in 30 to 40 s when there is none; not
+    // while his attack's scene plays (m_flNextSpeakWeaponFire)
+    const expressionNext=new Map<Actor,number>();
+    const healthFrac=(a:Actor)=>Math.max(0,v.healthOf(a))/(v.maxHealthOf(a) ?? 125);
+    const expressionTick=(now:number)=>{
+      endPlayFaces();
+      for(const x of entities) {
+        const label=CLASSES.find(([, , g])=>g===gameClassOf(x.cls))?.[0];
+        if(!label || v.isDamaged(x.actor) || x.face || voiceEntity===x || now<(expressionNext.get(x.actor) ?? 0)) continue;
+        if(x===e && now<speech.fireNext) continue;
+        expressionNext.set(x.actor,now+1000);
+        const criteria:[string,string][]=[["playerclass",label],["OnRedTeam",x.team===0 ? "1" : "0"],["disguised","0"],["cloaked","0"],["invulnerable",x.actor.conditions.uber ? "1" : "0"],["playerhealthfrac",healthFrac(x.actor).toFixed(3)],["healthfrac",healthFrac(x.actor).toFixed(3)]];
+        void speakConcept("TLK_PLAYER_EXPRESSION",criteria).catch(()=>null).then(r=>{
+          if(!r || r.kind!=="scene") { expressionNext.set(x.actor,performance.now()+(30+Math.random()*10)*1000); return; }
+          void playFaceScene(x,r.value,"expression",r.duration).then(ok=>{ if(ok) expressionNext.set(x.actor,performance.now()+r.duration*1000); });
+        });
+      }
+    };
+    // (dropping under a quarter of his health starts his expression again, so that he looks worried: CTFPlayer::OnTakeDamage_Alive)
+    const expressionOnHurt=(a:Actor,amount:number)=>{
+      const most=v.maxHealthOf(a) ?? 125,boundary=Math.floor(most*0.25),left=v.healthOf(a);
+      if(left>boundary || left+amount<=boundary) return;
+      const x=entities.find(en=>en.actor===a),f=x ? playFaces.get(x) : undefined;
+      if(x && f?.kind==="expression" && x.face===f.driver) { playFaces.delete(x); clearFace(x); }
+      if(!f || f.kind==="expression") expressionNext.set(a,0);
+    };
     v.onCharacterHurt=(actor,_amount,hit)=>{
       // (the player flinches too, and his view is kicked: ApplyPunchImpulseX(-2), PlayFlinch, on any damage but DMG_GENERIC)
-      if(actor===e.actor) { void playFlinch(e,hit.group); play?.punchView(2); return; }
+      // (and says his pain, CTFPlayer::PainSound: not for the afterburn, whose pain is the fire's loop)
+      if(actor===e.actor) { void playFlinch(e,hit.group); play?.punchView(2); if(!hit.burn) painSound(); expressionOnHurt(actor,_amount); return; }
       const other=entities.find(x=>x.actor===actor);
       if(!other || !CLASSES.some(([, , g])=>g===gameClassOf(other.cls))) return;
       void playFlinch(other,hit.group);
+      expressionOnHurt(actor,_amount);
       // (the burning's pain is the fire's own loop, not a line: none for afterburn; and not again until the last one has been said)
       if(hit.burn) return;
       const now=performance.now();
@@ -10715,6 +10745,7 @@ export function createViewTab(els: Els) {
         v.setZoomFov(zoomed ? 20 : null);
         v.zoomHidesViewmodel = zoomed;
         const cls = e.held ? profiles.get(e.held.id)?.weaponClass ?? "" : "";
+        v.sniperDot(zoomed && play ? e.actor : null,play?.aim(),charge,cls === "tf_weapon_sniperrifle_classic");
         (sniperScope ??= new SniperScope(v.renderer.domElement)).update(zoomed && v.following?.actor === e.actor && v.following.mode === "first" && !settings().playHideGameUi, charge, cls === "tf_weapon_sniperrifle_classic", e.held?.id === 230);
         // the bell as the charge is full (CTFSniperRifle::ItemPostFrame: TFPlayer.ReCharged, once until it is spent; tf_sniper_fullcharge_bell)
         if (zoomed && charge >= 1) {
@@ -10752,6 +10783,7 @@ export function createViewTab(els: Els) {
           medigunPatient=null;
         }
         haleJarated(now);
+        expressionTick(now);
         {
           const p=e.held ? profiles.get(e.held.id) : undefined;
           if(p?.weaponClass==="tf_weapon_knife" && v.firstPersonActor===e.actor && play && !v.isDamaged(e.actor)) knifeThink(!!v.backstabTarget(e.actor,play.aim(),p));
@@ -11186,6 +11218,8 @@ export function createViewTab(els: Els) {
     grappleStop = null;
     medigunStop?.();
     medigunStop = null;
+    endPlayFaces(true);
+    viewer?.sniperDot(null);
     syncCritHum(false);
     sniperScope?.update(false, 0);
     viewer?.setZoomFov(null);
@@ -12420,6 +12454,43 @@ export function createViewTab(els: Els) {
    * A response's scene on a character in Play mode, as the game's InstancedScriptedScene plays it: its lines spoken and its face moving
    * from the start, the face let go when it ends.
    */
+  /**
+   * Play mode's faces of the characters' own (CTFPlayer::UpdateExpression's expression scene, a pain scene on another character): a scene
+   * on a face by the page's clock, its mouth moving with its lines, whose sounds are played by whoever asked for the scene. One a face at
+   * a time; a line the player says (playSceneOn) or a taunt's scene takes the face over.
+   */
+  const playFaces = new Map<Entity, { kind: "expression" | "pain"; driver: FaceDriver; until: number }>();
+  async function playFaceScene(x: Entity, path: string, kind: "expression" | "pain", seconds: number): Promise<boolean> {
+    if (voiceEntity === x) return false;
+    const scene = await loadSceneCached(path).catch(() => null);
+    if (!scene) return false;
+    const speaks = scene.events.filter((ev) => ev.kind === "speak").map((ev) => ({ start: ev.start, sound: scene.sounds[ev.params.toLowerCase()] })).filter((s) => s.sound?.waves.length);
+    const [classes, lines] = await Promise.all([
+      mouthShapesOf(x),
+      Promise.all(speaks.map(async (s) => { const wave = waveFor(x, s.sound); return { start: s.start, wave, buffer: null, lip: await lipOf(wave), channel: s.sound.channel || "CHAN_VOICE" } satisfies FaceLine; })),
+    ]);
+    const held = playFaces.get(x);
+    if (!play?.active || voiceEntity === x || (x.face && x.face !== held?.driver)) return false;
+    if (held && kind === "expression" && held.kind === "pain") return false;
+    clearFace(x);
+    const since = performance.now();
+    const driver = new FaceDriver({ owner: `playface${x.id}`, scene, lines, classes, controllers: controllersOf(x), base: () => flexBase(x), clock: () => (performance.now() - since) / 1000, audible: () => false });
+    x.face = driver;
+    x.actor.faceDriver = (pb) => driver.run(pb);
+    playFaces.set(x, { kind, driver, until: since + seconds * 1000 });
+    return true;
+  }
+  /** Lets go of the Play faces that have run (or all of them), the face the character's own again. */
+  function endPlayFaces(all = false) {
+    const now = performance.now();
+    for (const [x, f] of [...playFaces]) {
+      if (x.face !== f.driver) { playFaces.delete(x); continue; }
+      if (!all && now < f.until) continue;
+      playFaces.delete(x);
+      clearFace(x);
+      void refreshFace(x);
+    }
+  }
   async function playSceneOn(e: Entity, path: string, duration: number) {
     if (selected !== e) return;
     const token = ++playScene;

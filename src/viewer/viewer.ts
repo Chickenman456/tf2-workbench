@@ -317,7 +317,8 @@ export class Viewer {
   resetHitReactions(){this.reactions?.reset();const hurt=[...this.health.keys()];this.health.clear();for(const a of hurt)this.syncHealth(a);}
   /** One character back from the dead, its health whole again (a respawn): the others stay as they are. */
   reviveActor(actor:Actor){
-    this.reactions?.remove(actor);this.health.delete(actor);this.syncHealth(actor);
+    // (his gibs stay where they lie and fade in their own time: the game's outlive him)
+    this.reactions?.remove(actor,true);this.health.delete(actor);this.syncHealth(actor);
     // (and out of the conditions Play mode put it in, as CTFPlayer::Spawn's RemoveAllCond: the ones switched on by hand stay)
     const timers=this.conditionTimers.get(actor);
     if(timers){const off=Object.fromEntries([...timers.keys()].map(k=>[k,false]));this.conditionTimers.delete(actor);this.burnClock.delete(actor);actor.setConditions({...actor.conditions,...off});this.syncConditionParticles(actor);this.onConditionsChanged(actor);}

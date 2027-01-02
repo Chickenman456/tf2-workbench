@@ -273,15 +273,22 @@ export class HitReactions {
   original(actor:Actor){const e=this.entries.get(actor);return e ? {pose:e.savedPose,time:e.time,playing:e.playing} : null;}
   has(actor:Actor){return this.entries.has(actor);}
   /** Whether some ragdoll or gib is still moving (their skeletons move without their meshes' transforms changing, which the shadow pass cannot see). */
-  get animating(){for(const e of this.entries.values()){if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
+  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
   /** Releases the shared gib geometry (the scene is being torn down). */
   dispose(){this.disposed=true;this.reset();for(const geo of this.gibGeometries)geo.dispose();this.gibGeometries=[];this.gibAssets.clear();}
   setEnabled(enabled:boolean){this.enabled=enabled;if(!enabled)this.reset();}
   freeze(){this.frozen=true;this.bloodSink?.freeze();}
   /** The blood on the ground and its splats go (a new scene): the characters lying dead stay as they are. */
   clearBlood(){this.bloodSink?.dispose();this.bloodSink=null;this.decalSink?.group.removeFromParent();this.decalSink?.dispose();this.decalSink=null;}
-  reset(){for(const actor of [...this.entries.keys()])this.remove(actor);this.bloodSink?.dispose();this.bloodSink=null;this.decalSink?.dispose();this.decalSink=null;this.stuck?.dispose();this.stuck=null;this.frozen=false;}
-  remove(actor:Actor){const e=this.entries.get(actor);if(!e)return;this.entries.delete(actor);this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
+  reset(){for(const actor of [...this.entries.keys()])this.remove(actor);for(const e of this.loose.splice(0))this.dropPieces(e);this.bloodSink?.dispose();this.bloodSink=null;this.decalSink?.dispose();this.decalSink=null;this.stuck?.dispose();this.stuck=null;this.frozen=false;}
+  /**
+   * Gib pieces (and dropped wearables) whose character came back: they lie on and fade in their own time, as the game's client-side gibs
+   * outlive the player who burst (C_PhysPropClientside), rather than going with him.
+   */
+  private loose:Reaction[]=[];
+  /** `keepGibs`: his pieces stay where they lie (he respawns), not taken away with him. */
+  remove(actor:Actor,keepGibs=false){const e=this.entries.get(actor);if(!e)return;this.entries.delete(actor);
+    if(keepGibs && e.pieces.length){this.loose.push({...e,ragdoll:undefined,pieces:e.pieces});e.pieces=[];}this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
   /** The floor under a character where it stands (Source z), for its ragdoll and gibs to land on; null: the floor the caller gave. */
   groundOf:((actor:Actor)=>number|null)|null=null;
   /**
@@ -502,8 +509,8 @@ export class HitReactions {
   }
   /** Removes the pieces of the oldest gibbed characters (the character stays gone) while there are more than MAX_GIB_PIECES. */
   private trimGibs(){
-    let total=0;for(const e of this.entries.values())total+=e.pieces.length;
-    for(const e of this.entries.values()){ // the map keeps the order the characters burst in
+    let total=0;for(const e of [...this.loose,...this.entries.values()])total+=e.pieces.length;
+    for(const e of [...this.loose,...this.entries.values()]){ // the oldest first: the loose ones, then the map's order of bursting
       if(total<=HitReactions.MAX_GIB_PIECES)break;
       if(!e.pieces.length)continue;
       total-=e.pieces.length;this.dropPieces(e);
@@ -618,6 +625,13 @@ export class HitReactions {
       }
       this.fadeGibs(e,dt);
     }
+    for(const e of this.loose){
+      for(const p of e.pieces)if(p.simulation && p.skeleton && p.simulation.step(dt,passes)!==false){
+        p.simulation.worlds().forEach((m,i)=>p.skeleton!.bones[i].matrixWorld.copy(m));p.skeleton.update();
+      }
+      this.fadeGibs(e,dt);
+    }
+    if(this.loose.some(e=>!e.pieces.length))this.loose=this.loose.filter(e=>e.pieces.length);
     this.playImpactSounds();
   }
 }

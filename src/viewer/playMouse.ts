@@ -2,12 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** For the frame stats: the mouse motion's answers since last read (how long each took to come back, and how many had nothing in them). */
-export const playMouseStats = { answers: 0, empty: 0, rttSum: 0, rttMax: 0, frames: 0, still: 0, delay: 0 };
+export const playMouseStats = { answers: 0, empty: 0, rttSum: 0, rttMax: 0, frames: 0, still: 0, delay: 0, backSum: 0 };
 export function playMouseStatsLine(): string {
   const s = playMouseStats;
   if (!s.frames) return "";
-  const out = `mouse: ${s.answers} answers / ${s.frames} frames, round trip ${s.answers ? (s.rttSum / s.answers).toFixed(1) : "-"} ms (longest ${s.rttMax.toFixed(1)}), empty ${s.answers ? Math.round((s.empty / s.answers) * 100) : 0}%, frames not turned ${Math.round((s.still / s.frames) * 100)}%, held back ${s.delay.toFixed(0)} ms`;
-  s.answers = s.empty = s.rttSum = s.rttMax = s.frames = s.still = 0;
+  const out = `mouse: ${s.answers} answers / ${s.frames} frames, round trip ${s.answers ? (s.rttSum / s.answers).toFixed(1) : "-"} ms (longest ${s.rttMax.toFixed(1)}), (of it, coming back past the quickest ${s.answers ? (s.backSum / s.answers).toFixed(1) : "-"}), empty ${s.answers ? Math.round((s.empty / s.answers) * 100) : 0}%, frames not turned ${Math.round((s.still / s.frames) * 100)}%, held back ${s.delay.toFixed(0)} ms`;
+  s.answers = s.empty = s.rttSum = s.rttMax = s.frames = s.still = s.backSum = 0;
   return out;
 }
 
@@ -70,6 +70,8 @@ export const capturePlayMouse: CaptureMouse = async (surface, motion, released, 
       const last = reads[reads.length - 1];
       if (last && x === last.x && y === last.y) playMouseStats.empty++;
       offset = Math.min(offset, got - t);
+      // (how much of the wait is on the way back, from when the app read it: past the quickest there has been, so the rest was on the way there)
+      playMouseStats.backSum += got - t - offset;
       // (kept in the app's order: an answer can come back after a later one)
       let i = reads.length;
       while (i > 0 && reads[i - 1].t > t) i--;

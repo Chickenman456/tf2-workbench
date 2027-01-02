@@ -8,6 +8,7 @@ import type { AnimState } from "./animUi";
 import type { ClipData } from "./payload";
 import { sampleClip } from "./poseRig";
 import type { ClipMix } from "./animator";
+import { recordSpan } from "../perfStats";
 import { capturePlayMouse, playMouseStatsLine, type CaptureMouse } from "./playMouse";
 import type { WeaponProfile } from "../api";
 import { WeaponCycle, type WeaponEvent } from "./weaponCycle";
@@ -568,8 +569,10 @@ export class PlayController {
       this.raf = requestAnimationFrame(loop);
       const dt = Math.min((now - this.last) / 1000, 0.05);
       this.last = now;
+      const t = performance.now();
       this.frame(dt);
       this.present(now);
+      recordSpan("play", performance.now() - t);
     };
     this.raf = requestAnimationFrame(loop);
   }

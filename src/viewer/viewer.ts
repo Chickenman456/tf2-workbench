@@ -11,6 +11,7 @@ import { decalGroup, impactDecalsOf, playSoundEntry, startSoundEntry, surfaceNam
 import { soundGain } from "./mapSounds";
 import {HitReactions} from "./hitReactions";
 import {SniperDot} from "./sniperDot";
+import { perfStatsLines, recordSpan } from "../perfStats";
 import {rangeDamage,blastDamage,blastForce,BULLET_FORCE,MELEE_FORCE} from "./damage";
 import { bulletDirections } from "./spread";
 import { ImpactDebris } from "./particles/impactDebris";
@@ -1443,6 +1444,7 @@ void main() {
       // (a frame that throws would leave the view black with no word of why: the error is shown on the view, and the next frame tries again)
       try {
         frame(now, dt);
+        if (this.frameStatsOn) recordSpan("view", performance.now() - now);
         if (this.frameError) this.showFrameError(null);
       } catch (err) {
         try { this.renderer.setRenderTarget(null); } catch { /* the context itself may be gone */ }
@@ -1550,6 +1552,7 @@ void main() {
       `turn ${mean((x) => x.turn).toFixed(0)} deg/s, uneven ${uneven((x) => x.turn)}%`,
       `move ${mean((x) => x.move).toFixed(0)} u/s, uneven ${uneven((x) => x.move)}%`,
       ...(extra ? [extra] : []),
+      ...perfStatsLines(),
     ].join("\n");
   }
 

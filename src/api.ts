@@ -1,4 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as rawInvoke } from "@tauri-apps/api/core";
+import { recordIpc } from "./perfStats";
+
+/** Tauri's invoke, each call timed for the frame stats (see perfStats). */
+function invoke<T>(cmd: string, args?: Parameters<typeof rawInvoke>[1], options?: Parameters<typeof rawInvoke>[2]): Promise<T> {
+  const t = performance.now();
+  return rawInvoke<T>(cmd, args, options).then((r) => { recordIpc(cmd, performance.now() - t, r); return r; }, (e) => { recordIpc(cmd, performance.now() - t, null); throw e; });
+}
 
 export interface Archive { name: string; files: number; bytes: number }
 export interface IndexInfo {

@@ -1399,7 +1399,7 @@ void main() {
       const rainGround = this.world?.visible && this.worldRaycast ? this.rainGround : null;
       if (this.precipitation.ground !== rainGround) { this.precipitation.ground = rainGround; this.precipitation.resetGround(); }
       this.precipitation.update(this.camera, dt, floorY);
-      // (seen from his eyes, the player's own body casts its shadow, not the viewmodel's arms: see shadowPass)
+      // (seen from his eyes, neither the player's body nor the viewmodel's arms cast a shadow: see shadowView)
       this.shadowView(() => this.updateShadows(floorY, moved));
       if (world) {
         // the map's floors take the characters' shadow themselves (the decal would lie flat at the characters' feet, through the map)
@@ -4898,11 +4898,14 @@ void main() {
   }
   private readonly tmpEyeCamera = new THREE.Vector3();
 
-  /** Runs a shadow pass with the first-person player's body in it and the viewmodel out of it (C_TFPlayer's shadow is drawn in first person). */
+  /**
+   * Runs a shadow pass with the viewmodel out of it. The first-person player's body casts none either: C_TFPlayer::ShadowCastType is
+   * SHADOWS_NONE while he is not drawn (in his eyes, !ShouldDrawThisPlayer).
+   */
   private shadowView(pass: () => void) {
-    const player = this.firstPersonActor, vm = this.viewmodelShown ? this.vmActor : null;
-    player?.shadowPass(true); vm?.shadowPass(false);
-    try { pass(); } finally { player?.shadowPass(false); if (vm) vm.shadowPass(true); }
+    const vm = this.viewmodelShown ? this.vmActor : null;
+    vm?.shadowPass(false);
+    try { pass(); } finally { if (vm) vm.shadowPass(true); }
   }
 
   private renderLightShadows(moved: boolean) {

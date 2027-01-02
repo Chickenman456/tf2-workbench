@@ -94,6 +94,8 @@ export class ArticulatedRagdoll {
       for(const point of b.support)point.sub(b.center);
       for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])b.corners.push(new T.Vector3(x*b.half.x,y*b.half.y,z*b.half.z));
       if(!b.support.length)b.support=b.corners;
+      // (a .phy shape: its own points are its corners too, where it meets the floor)
+      else if(physics.solids.find(s=>s.index===b.id)?.hulls?.length)b.corners=b.support;
       b.reach=b.half.length();
     }
     for(const source of physics.joints){const a=byId.get(source.parent),b=byId.get(source.child);if(!a || !b)continue;
@@ -122,6 +124,14 @@ export class ArticulatedRagdoll {
       const body=ancestor(mesh.skinIndices[v*4+slot]);if(!body)continue;
       point.fromArray(mesh.positions,v*3).applyMatrix4(rig.poseToBone[body.bone]);
       const shape=shapes.get(body.id)!;shape.box.expandByPoint(point);if(this.bodies.length===1)shape.support.push(point.clone());
+    }
+    // the .phy's own collision shapes where it has them (each solid's convex pieces, in its bone's space): the box about them, and their
+    // points what the body rests on
+    for(const b of this.bodies){
+      const hulls=physics.solids.find(s=>s.index===b.id)?.hulls;if(!hulls?.length)continue;
+      const shape:Shape={box:new T.Box3(),support:[]};
+      for(const hull of hulls)for(const q of hull){const v=new T.Vector3(q[0],q[1],q[2]);shape.box.expandByPoint(v);shape.support.push(v);}
+      if(!shape.box.isEmpty())shapes.set(b.id,shape);
     }
     byModel.set(model,shapes);
     return shapes;

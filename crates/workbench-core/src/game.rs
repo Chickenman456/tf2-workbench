@@ -806,14 +806,49 @@ pub fn physics_nodes(vpk:&VpkSet,path:&str)->Result<Vec<source_formats::kv::Node
     let text=std::str::from_utf8(data.get(cursor..).ok_or("Truncated PHY solids")?).map_err(|e|e.to_string())?.trim_end_matches('\0');
     source_formats::kv::parse(text).map_err(|e|e.to_string())
 }
+/// The collision shapes of a .phy's solids, in file order: each one's convex pieces (IVP compact ledges), as their points in Source units
+/// in the solid's bone's space (IVP's meters, its Y down and Z forward, back to Source: ConvertPositionToHL).
+pub fn physics_hulls(vpk:&VpkSet,path:&str)->Result<Vec<Vec<Vec<[f32;3]>>>,String>{
+    let data=vpk.read(&path.replace(".mdl",".phy")).map_err(|e|e.to_string())?;
+    let i32_at=|o:usize|->Option<i32>{data.get(o..o+4).map(|b|i32::from_le_bytes(b.try_into().unwrap()))};
+    let u16_at=|o:usize|->Option<u16>{data.get(o..o+2).map(|b|u16::from_le_bytes(b.try_into().unwrap()))};
+    let f32_at=|o:usize|->Option<f32>{data.get(o..o+4).map(|b|f32::from_le_bytes(b.try_into().unwrap()))};
+    let header=i32_at(0).ok_or("Truncated PHY")? as usize;let count=i32_at(8).ok_or("Truncated PHY")?;
+    if header<16 || !(0..=1024).contains(&count) {return Err("Invalid PHY header".into());}
+    const TO_INCHES:f32=1.0/0.0254;
+    let mut cursor=header;let mut out=Vec::new();
+    for _ in 0..count {
+        let size=i32_at(cursor).ok_or("Truncated PHY solid")? as usize;let start=cursor+4;let end=start+size;
+        if end>data.len() {return Err("Truncated PHY solid".into());}
+        // (swapcompactsurfaceheader_t when it starts with "VPHY": 28 bytes before the IVP compact surface; an older solid has none)
+        let surface=if data.get(start..start+4)==Some(b"VPHY") {start+28} else {start};
+        let tree=surface+i32_at(surface+32).ok_or("Truncated PHY surface")?.max(48) as usize;
+        let mut pieces=Vec::new();let mut ledge=surface+48;
+        while ledge+16<=tree.min(end) {
+            let points=ledge as i64+i32_at(ledge).unwrap_or(0) as i64;
+            let step=((i32_at(ledge+8).unwrap_or(0) as u32)>>8) as usize*16;
+            let triangles=u16_at(ledge+12).unwrap_or(0) as usize;
+            if step==0 || points<0 {break;}
+            let mut used=std::collections::BTreeSet::new();
+            for t in 0..triangles {for e in 0..3 {if let Some(i)=u16_at(ledge+16+t*16+4+e*4) {used.insert(i as usize);}}}
+            let hull:Vec<[f32;3]>=used.into_iter().filter_map(|i|{let at=points as usize+i*16;Some([f32_at(at)?*TO_INCHES,f32_at(at+8)?*TO_INCHES,-f32_at(at+4)?*TO_INCHES])}).filter(|p|p.iter().all(|v|v.is_finite())).collect();
+            if !hull.is_empty() {pieces.push(hull);}
+            ledge+=step;
+        }
+        out.push(pieces);cursor=end;
+    }
+    Ok(out)
+}
 pub fn ragdoll_physics(vpk:&VpkSet,path:&str)->Result<serde_json::Value,String>{
     let nodes=physics_nodes(vpk,path)?;
+    let hulls=physics_hulls(vpk,path).unwrap_or_default();
     let mut solids=Vec::new();let mut joints=Vec::new();let mut pairs=Vec::new();let mut collision_rules=false;let mut self_collisions=true;
     for node in &nodes {let Some(block)=node.block() else {continue;};
         let text=|key:&str|source_formats::kv::find(block,key).and_then(source_formats::kv::Node::as_str).unwrap_or("");
         let number=|key:&str,default:f64|text(key).parse::<f64>().ok().filter(|v|v.is_finite()).unwrap_or(default);
         // (with its damping, rotdamping and inertia: what VPhysics slows its speed and its spin by, and how hard it is to turn)
-        if node.key=="solid" {solids.push(serde_json::json!({"index":number("index",0.),"bone":text("name"),"mass":number("mass",1.),"damping":number("damping",0.),"rotdamping":number("rotdamping",0.),"inertia":number("inertia",1.)}));}
+        // (and its collision shape: the convex pieces of the solid of its index, each a list of points)
+        if node.key=="solid" {let index=number("index",0.);solids.push(serde_json::json!({"index":index,"bone":text("name"),"mass":number("mass",1.),"damping":number("damping",0.),"rotdamping":number("rotdamping",0.),"inertia":number("inertia",1.),"hulls":hulls.get(index as usize).cloned().unwrap_or_default()}));}
         if node.key=="ragdollconstraint" {joints.push(serde_json::json!({"parent":number("parent",0.),"child":number("child",0.),"min":[number("xmin",0.),number("ymin",0.),number("zmin",0.)],"max":[number("xmax",0.),number("ymax",0.),number("zmax",0.)],"friction":[number("xfriction",0.),number("yfriction",0.),number("zfriction",0.)]}));}
         if node.key=="collisionrules" {collision_rules=true;self_collisions=text("selfcollisions")!="0";for pair in block.iter().filter(|n|n.key=="collisionpair") {if let Some(value)=pair.as_str(){let values:Vec<u32>=value.split(',').filter_map(|v|v.trim().parse().ok()).collect();if values.len()==2 {pairs.push(values);}}}}
     }

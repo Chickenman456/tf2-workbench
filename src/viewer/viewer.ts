@@ -1353,6 +1353,7 @@ void main() {
       for (const screens of this.dispenserScreens.values()) screens.step(dt);
       if (this.conditionTimers.size && !this.conditionsPaused) this.stepConditions(dt);
       if(this.hitReactionsEnabled)this.reactionSystem().sampleBones(this.characters(),performance.now()/1000);
+      if(this.reactions)this.reactions.viewHeight=this.renderer.domElement.height;
       this.reactions?.step(dt,this.camera);
       if (this.selectionTouched) {
         this.selectionTouched = false;

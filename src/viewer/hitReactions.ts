@@ -13,6 +13,7 @@ import type {SourceMaterials} from "./sourceMaterials";
 import {BloodPool,prepareBlood,type BloodSink} from "./particles/blood";
 import {BloodDecals,type DecalSink} from "./particles/decals";
 import {ArticulatedRagdoll,SOLVER_PASSES} from "./ragdollPhysics";
+import {DissolveSparks} from "./particles/dissolveSparks";
 import {StuckArrows,arrowSpot,boltPlacement,pinPosition,transformedBox,wallAlong} from "./stuckArrows";
 import {BULLET_FORCE,FORCE_CLAMP} from "./damage";
 const TO_SOURCE=SOURCE_TO_VIEWER.clone().invert();
@@ -274,7 +275,7 @@ export class HitReactions {
   original(actor:Actor){const e=this.entries.get(actor);return e ? {pose:e.savedPose,time:e.time,playing:e.playing} : null;}
   has(actor:Actor){return this.entries.has(actor);}
   /** Whether some ragdoll or gib is still moving (their skeletons move without their meshes' transforms changing, which the shadow pass cannot see). */
-  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.dying || e.ashIn!==undefined || (e.dissolve && e.dissolve.age<2.1))return true;if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
+  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.dying || e.ashIn!==undefined || (e.dissolve && e.dissolve.age<2.1))return true;if(this.sparks?.active)return true;if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
   /** Releases the shared gib geometry (the scene is being torn down). */
   dispose(){this.disposed=true;this.reset();for(const geo of this.gibGeometries)geo.dispose();this.gibGeometries=[];this.gibAssets.clear();}
   setEnabled(enabled:boolean){this.enabled=enabled;if(!enabled)this.reset();}
@@ -496,6 +497,18 @@ export class HitReactions {
       if(keep<1 && !m.transparent){m.transparent=true;m.depthWrite=false;m.uniforms.uAlphaOpaque.value=false;}
     }
     if(keep<=0)entry.actor.setReactionHidden(true);
+    // (its specks, over each hitbox, for as long as the dissolve draws: the fade's way in, then its way out at 2 s)
+    if(d.age<2 && dt>0)this.dissolveSpecks(entry,d.age<1 ? d.age : 1);
+  }
+  /** The drawing buffer's height in pixels, for the specks' size. */
+  viewHeight=800;
+  private sparks:DissolveSparks|null=null;
+  private dissolveSpecks(entry:Reaction,fade:number){
+    const model=this.collisionModels.get(entry.actor.particleModel?.path ?? "");if(!model?.hitboxes.length || !this.camera)return;
+    if(!this.sparks){this.sparks=new DissolveSparks();this.scene.add(this.sparks.group);}
+    const root=traceRoot.copy(TO_SOURCE).multiply(entry.actor.particleRootFrame(traceFrame));
+    const eye=new THREE.Vector3().setFromMatrixPosition(this.camera.matrixWorld).applyMatrix4(TO_SOURCE);
+    for(const box of model.hitboxes){const bone=entry.actor.particleBoneFrame(box.bone);if(!bone)continue;this.sparks.emit(traceMatrix.multiplyMatrices(root,bone),box.min,box.max,fade,eye,entry.dissolve!.color);}
   }
   private undissolve(entry:Reaction){
     for(const [mesh,m] of entry.dissolve?.own ?? []){(mesh.material as THREE.Material).dispose();mesh.material=m;}
@@ -707,6 +720,7 @@ export class HitReactions {
     // Every awake articulated body costs solver time: with many of them, each gets fewer constraint iterations (looser joints, same motion).
     let awake=0;for(const e of this.entries.values()){if(e.ragdoll instanceof ArticulatedRagdoll && !e.ragdoll.sleeping)awake++;for(const p of e.pieces)if(p.simulation && p.simulation.joints.length && !p.simulation.sleeping)awake++;}
     const passes=awake<=4?SOLVER_PASSES:awake<=8?16:10;
+    this.sparks?.step(dt,this.viewHeight);
     for(const e of this.entries.values()){
       if(e.dissolve && e.dissolve.age<2.1)this.stepDissolve(e,dt);
       if(e.ashIn!==undefined){e.ashIn-=dt;if(e.ashIn<=0){e.ashIn=undefined;e.actor.setReactionHidden(true);}}

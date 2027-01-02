@@ -867,6 +867,16 @@ pub fn ragdoll_physics(vpk:&VpkSet,path:&str)->Result<serde_json::Value,String>{
         if node.key=="ragdollconstraint" {joints.push(serde_json::json!({"parent":number("parent",0.),"child":number("child",0.),"min":[number("xmin",0.),number("ymin",0.),number("zmin",0.)],"max":[number("xmax",0.),number("ymax",0.),number("zmax",0.)],"friction":[number("xfriction",0.),number("yfriction",0.),number("zfriction",0.)]}));}
         if node.key=="collisionrules" {collision_rules=true;self_collisions=text("selfcollisions")!="0";for pair in block.iter().filter(|n|n.key=="collisionpair") {if let Some(value)=pair.as_str(){let values:Vec<u32>=value.split(',').filter_map(|v|v.trim().parse().ok()).collect();if values.len()==2 {pairs.push(values);}}}}
     }
+    // (a model of one body, not jointed (a prop, a gib, a dropped weapon or hat): its shape's axes are turned against its root bone's, the
+    // points' (x, y, z) its (z, x, y) there; measured against the meshes of the c_models' weapons, the player gibs and the resupply locker.
+    // A ragdoll's solids are each in its bone's own axes.)
+    if joints.is_empty() {
+        for solid in &mut solids { if let Some(hulls)=solid.get_mut("hulls").and_then(|h|h.as_array_mut()) {
+            for hull in hulls.iter_mut() { if let Some(points)=hull.as_array_mut() { for point in points.iter_mut() {
+                if let Some(p)=point.as_array().filter(|p|p.len()==3).cloned() { *point=serde_json::json!([p[1],p[2],p[0]]); }
+            }}}
+        }}
+    }
     Ok(serde_json::json!({"solids":solids,"joints":joints,"collisionPairs":pairs,"collisionRules":collision_rules,"selfCollisions":self_collisions}))
 }
 

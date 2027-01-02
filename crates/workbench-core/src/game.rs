@@ -277,7 +277,30 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
             "splash":kv::find(visuals,"custom_particlesystem").and_then(kv::Node::block).map(|b|value(b,"system")).filter(|v|!v.is_empty()).unwrap_or_else(||"energydrink_splash".to_owned())})),
         _ => None,
     };
-    let healing=if weapon_class=="tf_weapon_medigun" {Some(serde_json::json!({"system":if team==1 {"medicgun_beam_blue"} else {"medicgun_beam_red"},"range":num("Range",450.)}))} else {None};
+    // A medigun's (CWeaponMedigun): its beam (UpdateEffects: medicgun_beam_*, medicgun_beam_*_invun while its charge is out), its range (the
+    // script's Range; it lets go at 1.2 times it), its heal rate (the script's Damage, mult_medigun_healrate), its charge (set_charge_type:
+    // 0 the ubercharge, 1 the Kritzkrieg's crits, 2 the Quick-Fix's megaheal, 3 the Vaccinator's resists; mult_medigun_uberchargerate,
+    // mult_medigun_overheal_uberchargerate; weapon_medigun_chargerelease_rate's 8 s with add_uber_time), its overheal (GetOverHealBonus:
+    // tf_max_health_boost's 0.5 more, mult_medigun_overheal_amount adding or scaling it; mult_medigun_overheal_decay), the full charge's
+    // effect at its muzzle (ManageChargeEffect) and its healing sound (g_pszMedigunHealSounds, the medic's own for the first two).
+    let healing=if weapon_class=="tf_weapon_medigun" {
+        let charge_type=attribute("set_charge_type",0.) as i64;
+        let over_mod=attribute("mult_medigun_overheal_amount",1.);
+        // (GetOverHealBonus: the health it boosts to, against the max: 1.5 with no attribute)
+        let overheal=(if over_mod>=1. {0.5+over_mod} else {0.5*over_mod+1.}).max(1.);
+        let blue=team==1;
+        Some(serde_json::json!({
+            // (the player's own beam has the marker on its patient: hud_medichealtargetmarker, on by default)
+            "system":if blue {"medicgun_beam_blue_targeted"} else {"medicgun_beam_red_targeted"},
+            "systemCharged":if blue {"medicgun_beam_blue_invun"} else {"medicgun_beam_red_invun"},
+            "chargedEffect":if blue {"medicgun_invulnstatus_fullcharge_blue"} else {"medicgun_invulnstatus_fullcharge_red"},
+            "range":num("Range",450.),"rate":num("Damage",24.)*attribute("mult_medigun_healrate",1.),
+            "chargeType":charge_type,"uberRate":attribute("mult_medigun_uberchargerate",1.),"overhealUberRate":attribute("mult_medigun_overheal_uberchargerate",1.),
+            "uberTime":8.+attribute("add_uber_time",0.),"overheal":overheal,"overhealDecay":attribute("mult_medigun_overheal_decay",1.),
+            "healSound":match charge_type {2=>"Weapon_Quick_Fix.Healing",3=>"WeaponMedigun_Vaccinator.Healing",_=>"WeaponMedigun.HealingHealer"},
+            "detachSound":match charge_type {0|1=>"WeaponMedigun.HealingDetachHealer",_=>"WeaponMedigun.HealingDetachWorld"},
+        }))
+    } else {None};
     let muzzle=if weapon_class=="tf_weapon_compound_bow" {""} else {fire_particle.as_str()};
     let clip = num("clip_size",-1.);
     // The first-person view (the viewmodel): the class's arms (`model_hands`) with the weapon on them, or, for an old weapon not attached to
@@ -468,7 +491,7 @@ mod weapon_tests {
             if id==56 {assert_eq!(p["projectile"]["speedMax"],2600.);assert_eq!(p["projectile"]["gravityMin"],80.);assert_eq!(p["muzzle"],"");}
         }
         for (id,cls) in [(5,"heavy"),(7,"pyro"),(132,"demoman")] {let p=weapon_profile(&vpk,id,cls,0).unwrap();assert!(p["melee"]["range"].as_f64().unwrap()>=48.);assert_eq!(p["melee"]["hull"],18.);assert!(p["melee"]["delay"].as_f64().unwrap()>0.);}
-        let p=weapon_profile(&vpk,211,"medic",0).unwrap();assert_eq!(p["healing"]["system"],"medicgun_beam_red");assert_eq!(p["healing"]["range"],450.);
+        let p=weapon_profile(&vpk,211,"medic",0).unwrap();assert_eq!(p["healing"]["system"],"medicgun_beam_red_targeted");assert_eq!(p["healing"]["range"],450.);
         let db=source_formats::items::load(&vpk).unwrap();
         for (id,cls) in [(1104,"soldier"),(996,"demoman"),(20,"demoman"),(130,"demoman"),(1150,"demoman"),(56,"sniper"),(211,"medic")] {
             let item=db.weapons.iter().find(|w|w.id==if id==20 {207} else {id}).unwrap();let path=item.model_for(cls).unwrap();

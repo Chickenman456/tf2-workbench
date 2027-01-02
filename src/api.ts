@@ -223,7 +223,12 @@ export interface WeaponProfile {
   charge?: {seconds:number;autoRelease:boolean;cook:boolean} | null;
   /** A weapon that is thrown once and comes back after `recharge` seconds (Jarate, Mad Milk, the cleaver); the projectile leaves `delay` seconds into the throw. */
   throwable?: {recharge:number;delay:number} | null;
-  healing?: {system:string;range:number} | null;
+  /**
+   * A medigun's (see medigun.ts): its beam and its charged beam, the full charge's effect at its muzzle, its range, its heal rate (health a
+   * second), its charge (0 ubercharge, 1 crits, 2 megaheal, 3 resists), its charge rate factors, how long a full charge lasts out, the health
+   * it overheals to (times the max), how slowly that overheal drains, its healing and detaching sounds.
+   */
+  healing?: {system:string;systemCharged:string;chargedEffect:string;range:number;rate:number;chargeType:number;uberRate:number;overhealUberRate:number;uberTime:number;overheal:number;overhealDecay:number;healSound:string;detachSound:string} | null;
   /** The item's third-person activity replacements (`ACT_MP_ATTACK_STAND_MELEE_SECONDARY` -> `ACT_MP_ATTACK_STAND_ITEM1_SECONDARY`), upper case. */
   animReplacement?: Record<string,string>;
   /** The particle system of a hitscan weapon's tracer (`bullet_pistol_tracer01_red`), empty for none. */

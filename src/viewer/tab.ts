@@ -36,6 +36,7 @@ import { parseTextureFrames, setStatTrakCount } from "./sourceMaterials";
 import { collectionOf, gradeOf, parseLocalization, parsePaintKits, randomSeed, seedOf, warPaintWeaponOf, type PaintKitDefs } from "./warPaints";
 import { isWarPaintCosmetic } from "./robotItems";
 import { RandomCrits } from "./randomCrits";
+import { Medigun, Overheal, type MedigunSpec, type MedigunWorld } from "./medigun";
 import { WarPaintCompositor, type WarPaint } from "./warPaintCompositor";
 import { buildCustomPaints, carrySwaps, compiledTextures, slotLabels, withStickerShine, packageTextures, paintOwnTextures, paintTextures, readImport, type CompiledPaintInfo, type CustomDefinition, type CustomPaint, type CustomPaintFile } from "./customWarPaints";
 import { readBlocks } from "./paintKitProto";
@@ -9794,6 +9795,25 @@ export function createViewTab(els: Els) {
       else void viewer?.attachmentEffect(e.actor,effect,"effect_hand_R",0.75);
       return true;
     };
+    /** The player's medigun (medigun.ts), the last one he held (its charge stays while it is put away), the patient its beam is on this frame. */
+    const medigun=new Medigun(),overheal=new Overheal();
+    let medigunSpec:MedigunSpec|null=null,medigunPatient:Actor|null=null,medigunLast=performance.now()/1000;
+    let healLoop:Promise<{stop():void}|null>|null=null,chargedLoop:Promise<{stop():void}|null>|null=null;
+    const stopLoop=(p:Promise<{stop():void}|null>|null)=>{void p?.then(x=>x?.stop());};
+    const medigunWorld:MedigunWorld={
+      health:a=>v.healthOf(a),
+      maxHealth:a=>v.maxHealthOf(a) ?? 125,
+      setHealth:(a,value)=>v.setHealth(a,value),
+      lastHurt:a=>v.lastHurtAt(a),
+      // (the ubercharge's and the crits' conditions, as the Conditions panel puts them on)
+      chargeEffect:(a,type,on)=>{const x=entities.find(en=>en.actor===a);if(x && (type===0 || type===1)) setCondition(x,type===1 ? "crit" : "uber",on);},
+      sound:name=>void playSoundEntry(name,1),
+      healLoop:name=>{stopLoop(healLoop);healLoop=name ? startSoundEntry(name,1,"cue") : null;},
+      charged:on=>{v.setWeaponChargedEffect(e.actor,on);if(on && !chargedLoop) chargedLoop=startSoundEntry("WeaponMedigun.Charged",1,"cue");else if(!on){stopLoop(chargedLoop);chargedLoop=null;}},
+      // (the player's own lines; a patient's are not spoken)
+      speak:(a,concept)=>{if(a===e.actor) void speak(concept);},
+    };
+    medigunStop=()=>{medigun.reset(medigunWorld,medigunSpec);stopLoop(healLoop);stopLoop(chargedLoop);healLoop=chargedLoop=null;};
     /** The player's random crits (randomCrits.ts): his weapons' buckets and the damage he has done. */
     const crits=new RandomCrits();
     e.actor.attackCrit=false;
@@ -10619,7 +10639,15 @@ export function createViewTab(els: Els) {
           void speak(cmd.concept).then(d=>{ speech.sceneUntil=performance.now()+d*1000; });
         });
       },
-      onHealing: (direction,attack)=>v.healWeapon(e.actor,direction,attack),
+      onHealing: (direction,attack,retarget)=>{
+        const spec=e.held ? profiles.get(e.held.id)?.healing ?? null : null;
+        if(spec) medigunSpec=spec;
+        medigunPatient=spec ? v.healWeapon(e.actor,direction,attack,retarget,medigun.releasing) : null;
+        const pct=Math.floor(medigun.charge*100);
+        const name=spec?.chargeType===1 ? "Kritzkrieg" : spec?.chargeType===2 ? "Megaheal" : spec?.chargeType===3 ? "Resist" : "ÜberCharge";
+        return {healing:!!medigunPatient,status:spec ? `${name} ${pct}%${medigun.releasing ? " (deployed)" : ""}` : ""};
+      },
+      onMedigunDeploy: () => { if(medigunSpec && e.held && profiles.get(e.held.id)?.healing) medigun.deploy(performance.now()/1000,medigunSpec,e.actor,medigunWorld); },
       onSecondary: direction => {
         if(cls==="demoman") v.detonateWeapon(e.actor,direction);
         // the Sandman's / Wrap Assassin's ball thrown (CTFBat_Wood::SecondaryAttack): the throw, the ball let go 0.1 s on
@@ -10684,6 +10712,14 @@ export function createViewTab(els: Els) {
       },
       onFrame: (x, z, yaw) => {
         const now = performance.now();
+        // the medigun (medigun.ts): its patient healed, its charge built and drained, the overheal draining off everyone
+        {
+          const t=now/1000,dt=Math.min(0.1,Math.max(0,t-medigunLast));medigunLast=t;
+          const held=!!(e.held && profiles.get(e.held.id)?.healing);
+          if(medigunSpec) medigun.step(dt,t,medigunSpec,e.actor,held ? medigunPatient : null,medigunWorld,overheal);
+          overheal.step(dt,v.characters(),medigunWorld);
+          medigunPatient=null;
+        }
         haleJarated(now);
         if (!v.isDamaged(e.actor)) zombieFootfalls(x, z, now);
         // (CTFPlayerShared::UpdateCritBoostEffect: crit boosted with a weapon out, and not cloaked, the player hears the hum)
@@ -11053,6 +11089,8 @@ export function createViewTab(els: Els) {
   }
   startBuildingAi();
 
+  /** Lets go of the medigun's effects and sounds of the Play mode that runs. */
+  let medigunStop: (() => void) | null = null;
   /** Takes away the Grappling Hook's hook, cable and sounds of the Play mode that runs. */
   let grappleStop: (() => void) | null = null;
   /** The sniper rifle's scope over the view (see sniperScope.ts). */
@@ -11110,6 +11148,8 @@ export function createViewTab(els: Els) {
     // (after the controller let go of its hook: its sounds, model and cable go)
     grappleStop?.();
     grappleStop = null;
+    medigunStop?.();
+    medigunStop = null;
     syncCritHum(false);
     sniperScope?.update(false, 0);
     viewer?.setZoomFov(null);

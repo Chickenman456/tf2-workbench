@@ -173,7 +173,13 @@ export interface PlayHost {
    */
   onWater?: (event: "splash" | "wade" | "swim" | "dive" | "emerge", at: THREE.Vector3) => void;
   onSecondary?: (direction:THREE.Vector3) => void;
-  onHealing?: (direction:THREE.Vector3,attack:boolean) => boolean;
+  /**
+   * A medigun, each frame: `attack` it seeks or keeps a patient, `retarget` it lets go of him first (the attack pressed again). Whether its
+   * beam is on someone, and what its meter says.
+   */
+  onHealing?: (direction:THREE.Vector3,attack:boolean,retarget:boolean) => { healing: boolean; status: string };
+  /** A medigun's alt-fire: its charge let out. */
+  onMedigunDeploy?: () => void;
   onFiring?: (firing: boolean) => void;
   onAmmo?: (text: string) => void;
   /** A voice command menu opens (0..2: Z, X, C) or closes (null). */
@@ -440,6 +446,8 @@ export class PlayController {
   private jump: Gesture | null = null;
   private healing=false;
   private healingCrouch=false;
+  /** The attack let go since the medigun last took it (it may change its patient on the next press). */
+  private medigunCanChange=true;
   private cur: Playing | null = null;
   /** CTFPlayerAnimState's jump: jumping (m_bJumping) since when (seconds, performance clock), and in an air walk (m_bInAirWalk). */
   private jumping = false;
@@ -916,7 +924,7 @@ export class PlayController {
     this.meleeHits=[];
     this.bowArms = "rest";
     this.weapon?.cancel(); this.weapon = null;
-    this.host.onFiring?.(false);this.host.onHealing?.(this.aimDirection(),false);
+    this.host.onFiring?.(false);this.host.onHealing?.(this.aimDirection(),false,false);
     this.primaryDown = this.secondaryDown = false;
     this.sniper = newSniper();
     this.spin = "idle"; this.spinTime = 0;this.healing=false;this.vmSpin=null;
@@ -986,7 +994,7 @@ export class PlayController {
     if (flags & 4) {
       // (the sniper rifle's zoom key: taken in the frame, as CTFSniperRifle::HandleZooms takes IN_ATTACK2 held)
       if (!this.secondaryDown && this.weaponMode() === "scope") { this.secondaryDown = true; this.updateSniper(0); this.fight = null; }
-      if(!this.secondaryDown) {if(this.weapon?.profile.weaponClass==="tf_weapon_compound_bow") this.weapon.cancelCharge();this.airblast();this.host.onSecondary?.(this.aimDirection());this.dropMeal();}
+      if(!this.secondaryDown) {if(this.host.weaponProfile?.()?.healing) this.host.onMedigunDeploy?.();if(this.weapon?.profile.weaponClass==="tf_weapon_compound_bow") this.weapon.cancelCharge();this.airblast();this.host.onSecondary?.(this.aimDirection());this.dropMeal();}
       this.secondaryDown = true;
     }
     if (flags & 8) this.secondaryDown = false;
@@ -1076,13 +1084,19 @@ export class PlayController {
     if (profile.weaponClass === "tf_weapon_grapplinghook") { this.host.onFiring?.(false); this.host.onAmmo?.(""); return; }
     const attack = this.primaryDown && (this.weaponMode() !== "minigun" || this.spin === "ready");
     if(profile.healing) {
-      const healing=this.host.onHealing?.(this.aimDirection(),attack) ?? false;
+      // (tf_medigun_autoheal, on by default: the beam stays on its patient with the attack let go; the attack pressed again lets go of
+      // him and seeks whoever is under the crosshair, CWeaponMedigun::ItemPostFrame's m_bCanChangeTarget)
+      let retarget=false;
+      if(this.primaryDown) { if(this.medigunCanChange) { retarget=this.healing; this.medigunCanChange=false; } }
+      else this.medigunCanChange=true;
+      const result=this.host.onHealing?.(this.aimDirection(),this.healing || attack,retarget) ?? {healing:false,status:""};
+      const healing=result.healing;
       if(healing!==this.healing || (healing && this.motion.crouching!==this.healingCrouch)) {
         const seq=findHealingTransition(this.seqNames,healing,this.motion.crouching);
         this.fight=seq===null ? null : {seqs:[seq],at:0,cycle:0,hold:healing};
         this.healing=healing;this.healingCrouch=this.motion.crouching;
       }
-      this.host.onAmmo?.(healing ? "Healing" : "");return;
+      this.host.onAmmo?.(result.status);return;
     }
     const events=this.weapon.step(dt,attack);
     for (const event of events) this.weaponEvent(event);

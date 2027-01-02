@@ -46,6 +46,11 @@ export class WeaponEffects {
   private shellModel = "";
   private healingTarget:THREE.Vector3|null=null;
   private healingSim:NativeSimulation|null=null;
+  /** A medigun's beam while its charge is out (medicgun_beam_*_invun), and its full charge's effect at the muzzle. */
+  private healingChargedSim:NativeSimulation|null=null;
+  private chargedEffectSim:NativeSimulation|null=null;
+  private healingCharged=false;
+  private chargedEffectOn=false;
   private airblastSim:NativeSimulation|null=null;
   /** The flamethrower's compression blast: its puff at the muzzle. */
   airblast() {if(!this.disposed && !this.frozen) this.airblastSim?.emission(1);}
@@ -138,12 +143,18 @@ export class WeaponEffects {
         }
       }
       if(profile.healing) {
-        const system=profile.healing.system,file=await particleSystemFile(system);
-        const sim=await NativeSimulation.tryCreate(await loadDefinitions(file),()=>effect.fxAttachment("muzzle") ?? new THREE.Matrix4(),console.error,file,system,()=>[],0,[],[],1,()=>[],()=>effect.healingTarget?.toArray() ?? []);
-        if(sim) {
-          effect.healingSim=sim;effect.sims.push(sim);sim.emission(2);
+        // (the beam, the beam while the charge is out, the full charge's effect: each at the muzzle, the beams to the patient)
+        const make=async(system:string,beam:boolean)=>{
+          const file=await particleSystemFile(system);
+          const sim=await NativeSimulation.tryCreate(await loadDefinitions(file),()=>effect.fxAttachment("muzzle") ?? new THREE.Matrix4(),console.error,file,system,()=>[],0,[],[],1,()=>[],beam ? ()=>effect.healingTarget?.toArray() ?? [] : ()=>[]);
+          if(!sim) return null;
+          effect.sims.push(sim);sim.emission(2);
           for(const node of sim.walk()) {effect.nodes.push({file,node});await effect.addDraws(node);}
-        }
+          return sim;
+        };
+        effect.healingSim=await make(profile.healing.system,true);
+        if(profile.healing.systemCharged) effect.healingChargedSim=await make(profile.healing.systemCharged,true).catch(()=>null);
+        if(profile.healing.chargedEffect) effect.chargedEffectSim=await make(profile.healing.chargedEffect,false).catch(()=>null);
       }
       actor.attachWorldParticles(effect.group); return effect;
     } catch(error) { effect.dispose(); throw error; }
@@ -314,9 +325,17 @@ export class WeaponEffects {
   get muzzlePosition(){const matrix=this.attachment("muzzle");return matrix ? new THREE.Vector3().setFromMatrixPosition(matrix) : null;}
   /** The muzzle as it is drawn: the viewmodel's seen from the eyes, else the world model's (the game's axes). */
   get drawnMuzzlePosition(){const matrix=this.fxAttachment("muzzle");return matrix ? new THREE.Vector3().setFromMatrixPosition(matrix) : null;}
-  setHealingTarget(target:THREE.Vector3|null) {
-    const changed=!!target!==!!this.healingTarget;this.healingTarget=target;
-    if(changed) this.healingSim?.emission(target ? 3 : 2);
+  /** The patient's point (null: none), and whether the charge is out (its own beam in place of the beam: UpdateEffects). */
+  setHealingTarget(target:THREE.Vector3|null,charged=this.healingCharged) {
+    const was=this.healingTarget ? (this.healingCharged ? this.healingChargedSim ?? this.healingSim : this.healingSim) : null;
+    this.healingTarget=target;this.healingCharged=charged;
+    const now=target ? (charged ? this.healingChargedSim ?? this.healingSim : this.healingSim) : null;
+    if(was!==now) {was?.emission(2);now?.emission(3);}
+  }
+  /** A medigun's full charge (or its charge going out): its effect at the muzzle (ManageChargeEffect). */
+  setChargedEffect(on:boolean) {
+    if(on===this.chargedEffectOn) return;
+    this.chargedEffectOn=on;this.chargedEffectSim?.emission(on ? 3 : 2);
   }
   detonate(direction:THREE.Vector3) {const origin=this.attachment("muzzle");this.projectiles?.detonate(origin ? new THREE.Vector3().setFromMatrixPosition(origin) : new THREE.Vector3().setFromMatrixPosition(this.actor.particleRootFrame()).applyMatrix4(TO_SOURCE),direction);}
   /** Firing or not (crit: a critical fire, the flamethrower's crit flame in place of its flame, swapped as the boost comes and goes). */

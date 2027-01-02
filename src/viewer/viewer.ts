@@ -345,6 +345,7 @@ export class Viewer {
     // (a teammate's attack does nothing with friendly fire off: CTFGameRules::FPlayerCanTakeDamage; his own blast hurts him)
     if(hit.attacker && hit.attacker!==victim && this.canHurt && !this.canHurt(hit.attacker,victim))return false;
     const reactions=this.reactionSystem();if(reactions.has(victim))return false;
+    this.lastHurt.set(victim,performance.now()/1000);
     // (a critical hit does three times the damage: TF_DAMAGE_CRIT_MULTIPLIER; not the afterburn)
     if(hit.attacker && hit.attacker!==victim && hit.attacker.critting && !hit.burn)amount*=3;
     const left=this.healthOf(victim)-amount;
@@ -405,7 +406,7 @@ export class Viewer {
   }
   freezeHitReactions(){this.reactions?.freeze();}
   /** What bullets, blasts and flames treat as a character: not the props (they have a physics of their own). */
-  private characters(){return this.actorList.filter(a=>!a.sourceBind);}
+  characters(){return this.actorList.filter(a=>!a.sourceBind);}
   /**
    * A player's water effect, as C_TFPlayer::OnDataChanged starts it (PATTACH_ABSORIGIN_FOLLOW, control point 1 at his middle): the splash and
    * bubbles of "water_playerdive" going under, the drips of "water_playeremerge" coming up. Spread over his hitboxes; let die out after a while.
@@ -2932,10 +2933,16 @@ void main() {
   /** A flare went out: on the world (its weapon's ExplosionSound, with its impact effect) or on a character (TFPlayer.FlareImpact). */
   onFlareImpact: (actor: Actor, position: THREE.Vector3, profile: WeaponProfile, character: boolean) => void = () => {};
   private readonly healingTargets=new Map<Actor,Actor>();
-  healWeapon(actor:Actor,direction:THREE.Vector3,attack:boolean) {
+  /**
+   * A medigun's beam (CWeaponMedigun::FindAndHealTargets): kept on its patient while he is in 1.2 times its range and in sight, else on the
+   * teammate under the crosshair in its range. `retarget`: let go of the patient first (the attack pressed again, tf_medigun_autoheal);
+   * `charged`: the charge is out (its own beam). The patient, or null.
+   */
+  healWeapon(actor:Actor,direction:THREE.Vector3,attack:boolean,retarget=false,charged=false):Actor|null {
     const effect=this.weaponEffects.get(actor)?.effect,profile=effect?.profile?.healing;
-    if(!effect || !profile || !attack) {effect?.setHealingTarget(null);this.healingTargets.delete(actor);return false;}
-    const source=effect.muzzlePosition;if(!source) return false;
+    if(retarget) this.healingTargets.delete(actor);
+    if(!effect || !profile || !attack) {effect?.setHealingTarget(null);this.healingTargets.delete(actor);return null;}
+    const source=effect.muzzlePosition;if(!source) return null;
     const origin=source.clone().applyMatrix4(SOURCE_TO_VIEWER),aim=direction.clone().transformDirection(SOURCE_TO_VIEWER);
     const boxes=new Map<Actor,THREE.Box3>();
     const box=(other:Actor)=>{let value=boxes.get(other);if(!value){value=other.computeBounds(new THREE.Box3());boxes.set(other,value);}return value;};
@@ -2958,9 +2965,14 @@ void main() {
         if(point && point.distanceTo(origin)<nearest) {target=other.particleTeam===actor.particleTeam ? other : undefined;nearest=point.distanceTo(origin);}
       }
     }
-    if(target) {this.healingTargets.set(actor,target);const position=new THREE.Vector3().setFromMatrixPosition(target.particleRootFrame()).applyMatrix4(SOURCE_TO_VIEWER.clone().invert());position.z+=50;effect.setHealingTarget(position);return true;}
-    effect.setHealingTarget(null);this.healingTargets.delete(actor);return false;
+    if(target) {this.healingTargets.set(actor,target);const position=new THREE.Vector3().setFromMatrixPosition(target.particleRootFrame()).applyMatrix4(SOURCE_TO_VIEWER.clone().invert());position.z+=50;effect.setHealingTarget(position,charged);return target;}
+    effect.setHealingTarget(null);this.healingTargets.delete(actor);return null;
   }
+  /** A medigun's full charge effect at its muzzle, on or off. */
+  setWeaponChargedEffect(actor:Actor,on:boolean) {this.weaponEffects.get(actor)?.effect?.setChargedEffect(on);}
+  /** When each character was last hurt (performance.now() s): a medigun heals faster after 10 s unhurt. */
+  private lastHurt=new WeakMap<Actor,number>();
+  lastHurtAt(actor:Actor){return this.lastHurt.get(actor) ?? -Infinity;}
   detonateWeapon(actor:Actor,direction:THREE.Vector3) {for(const effect of [this.weaponEffects.get(actor)?.effect,...(this.storedWeaponEffects.get(actor) ?? [])]) effect?.detonate(direction);}
   /**
    * The map's solid world, set by the tab once it is read (view space): where a box swept along a segment first meets it, and the normal

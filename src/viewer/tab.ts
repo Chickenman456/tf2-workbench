@@ -9870,7 +9870,8 @@ export function createViewTab(els: Els) {
       endPlayFaces();
       for(const x of entities) {
         const label=CLASSES.find(([, , g])=>g===gameClassOf(x.cls))?.[0];
-        if(!label || v.isDamaged(x.actor) || x.face || voiceEntity===x || now<(expressionNext.get(x.actor) ?? 0)) continue;
+        // (not on a face that cannot be seen: the player's own in his eyes)
+        if(!label || v.isDamaged(x.actor) || v.firstPersonActor===x.actor || x.face || voiceEntity===x || now<(expressionNext.get(x.actor) ?? 0)) continue;
         if(x===e && now<speech.fireNext) continue;
         expressionNext.set(x.actor,now+1000);
         const criteria:[string,string][]=[["playerclass",label],["OnRedTeam",x.team===0 ? "1" : "0"],["disguised","0"],["cloaked","0"],["invulnerable",x.actor.conditions.uber ? "1" : "0"],["playerhealthfrac",healthFrac(x.actor).toFixed(3)],["healthfrac",healthFrac(x.actor).toFixed(3)]];
@@ -12476,7 +12477,15 @@ export function createViewTab(els: Els) {
     const since = performance.now();
     const driver = new FaceDriver({ owner: `playface${x.id}`, scene, lines, classes, controllers: controllersOf(x), base: () => flexBase(x), clock: () => (performance.now() - since) / 1000, audible: () => false });
     x.face = driver;
-    x.actor.faceDriver = (pb) => driver.run(pb);
+    // (the face is worked out on the CPU, over the whole head mesh: an expression that barely moves is not put on again each frame)
+    let shown: FlexGlobals | null = null;
+    x.actor.faceDriver = (pb) => {
+      const out = driver.run(pb);
+      if (!out) return null;
+      if (kind === "expression" && shown && [...out].every(([k, w]) => Math.abs(w - (shown!.get(k) ?? 0)) < 0.02)) return null;
+      shown = out;
+      return out;
+    };
     playFaces.set(x, { kind, driver, until: since + seconds * 1000 });
     return true;
   }
@@ -12485,7 +12494,7 @@ export function createViewTab(els: Els) {
     const now = performance.now();
     for (const [x, f] of [...playFaces]) {
       if (x.face !== f.driver) { playFaces.delete(x); continue; }
-      if (!all && now < f.until) continue;
+      if (!all && now < f.until && !(f.kind === "expression" && (viewer?.firstPersonActor === x.actor || viewer?.isDamaged(x.actor)))) continue;
       playFaces.delete(x);
       clearFace(x);
       void refreshFace(x);

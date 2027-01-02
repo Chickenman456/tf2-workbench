@@ -50,6 +50,7 @@ fn main() {
             native_particles::native_particle_start,
             native_particles::native_particle_reset,
             native_particles::native_particle_step,
+            native_particles::native_particle_step_many,
             native_particles::native_particle_stop,
             commands::list_sequences,
             commands::bake_sequence,

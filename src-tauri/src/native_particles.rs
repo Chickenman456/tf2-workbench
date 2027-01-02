@@ -353,6 +353,43 @@ pub async fn native_particle_step(native: State<'_, NativeParticles>, handle: u6
     }).await.map_err(|e| e.to_string())?
 }
 
+/// One effect's step, as native_particle_step takes it.
+#[derive(Deserialize)]
+pub struct NativeStep {
+    handle: u64, ticks: u32, cp: [f64; 12], #[serde(default)] boxes: Vec<[f64; 18]>, action: Option<u32>, flame: Option<Vec<f64>>, colors: Option<Vec<f64>>,
+    instances: Option<Vec<Vec<f64>>>, target: Option<Vec<f64>>, floor: Option<f64>, oriented: Option<bool>,
+}
+
+/// The steps of all the effects of a frame in one call (each IPC call costs the webview's thread its own message, and a frame of many
+/// effects made many): each helper steps on a thread of its own, the answers back together as one buffer, each as a status byte (0: its
+/// frame, 1: its error as UTF-8), its length (u32) and its bytes, in the order asked.
+#[tauri::command]
+pub async fn native_particle_step_many(native: State<'_, NativeParticles>, steps: Vec<NativeStep>) -> Result<tauri::ipc::Response, String> {
+    let pool = native.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let handles: Vec<u64> = steps.iter().map(|s| s.handle).collect();
+        let helpers: Vec<Option<Arc<Mutex<Helper>>>> = { let p = pool.lock().map_err(|e| e.to_string())?; steps.iter().map(|s| p.helpers.get(&s.handle).cloned()).collect() };
+        let results: Vec<Result<Vec<u8>, String>> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = steps.into_iter().zip(helpers).map(|(s, helper)| scope.spawn(move || {
+                let helper = helper.ok_or("Native effect has been removed")?;
+                let mut helper = helper.lock().map_err(|e| e.to_string())?;
+                helper.floor = s.floor;
+                helper.oriented = s.oriented.unwrap_or(false);
+                helper.step_target_binary(s.ticks, &s.cp, &s.boxes, s.action.unwrap_or(0), &s.flame.unwrap_or_default(), &s.colors.unwrap_or_default(), &s.instances.unwrap_or_default(), &s.target.unwrap_or_default())
+            })).collect();
+            jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("Native effect step panicked".into()))).collect()
+        });
+        // (an effect whose step failed is let go, as native_particle_step does)
+        if results.iter().any(|r| r.is_err()) { let mut p = pool.lock().map_err(|e| e.to_string())?; for (h, r) in handles.iter().zip(&results) { if r.is_err() { p.helpers.remove(h); } } }
+        let mut out = Vec::new();
+        for r in &results {
+            let (status, bytes): (u8, &[u8]) = match r { Ok(b) => (0, b), Err(e) => (1, e.as_bytes()) };
+            out.push(status); out.extend_from_slice(&(bytes.len() as u32).to_le_bytes()); out.extend_from_slice(bytes);
+        }
+        Ok(tauri::ipc::Response::new(out))
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn native_particle_stop(native: State<'_, NativeParticles>, handle: u64) -> Result<(), String> {
     let pool = native.0.clone();

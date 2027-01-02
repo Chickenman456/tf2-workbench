@@ -164,8 +164,33 @@ export const resetNativeParticles = () => invoke<number>("native_particle_reset"
 export const startNativeParticles = (cp: number[], generation: number, file: string, system: string, boxes: number[][] = [], refire = 0, slots = 1, seed = 273) =>
   invoke<{ handle: number; nodes: NativeParticleNode[] } | null>("native_particle_start", { cp, generation, file, system, boxes, refire, slots, seed });
 /** `oriented`: the control points after the first are twelve numbers each (as `cp`: with their orientation), not positions. */
+/**
+ * The steps asked for in this turn of the page (a frame steps all its effects at once) go as one call, native_particle_step_many: each
+ * IPC call costs the webview's thread a message of its own, and one per effect a frame kept it so busy that every other call waited
+ * behind them (the mouse, the poses).
+ */
+let pendingSteps: { step: Record<string, unknown>; resolve: (b: ArrayBuffer) => void; reject: (e: unknown) => void }[] = [];
+function flushNativeSteps() {
+  const batch = pendingSteps;
+  pendingSteps = [];
+  invoke<ArrayBuffer>("native_particle_step_many", { steps: batch.map((b) => b.step) }).then((buf) => {
+    const v = new DataView(buf);
+    let at = 0;
+    for (const b of batch) {
+      if (at + 5 > buf.byteLength) { b.reject(new Error("Native particle step missing from the answer")); continue; }
+      const status = v.getUint8(at), len = v.getUint32(at + 1, true);
+      const body = buf.slice(at + 5, at + 5 + len);
+      at += 5 + len;
+      if (status === 0) b.resolve(body);
+      else b.reject(new Error(new TextDecoder().decode(body)));
+    }
+  }, (e) => { for (const b of batch) b.reject(e); });
+}
 export const stepNativeParticles = (handle: number, ticks: number, cp: number[], boxes: number[][] = [], action = 0, flame: number[] = [], colors: number[] = [], instances: number[][] = [], target: number[] = [], floor: number | null = null, oriented = false) =>
-  invoke<ArrayBuffer>("native_particle_step", { handle, ticks, cp, boxes, action, flame, colors, instances, target, floor, oriented });
+  new Promise<ArrayBuffer>((resolve, reject) => {
+    if (!pendingSteps.length) queueMicrotask(flushNativeSteps);
+    pendingSteps.push({ step: { handle, ticks, cp, boxes, action, flame, colors, instances, target, floor, oriented }, resolve, reject });
+  });
 export interface ProjectileProfile {
   kind: "rocket" | "grenade" | "energy" | "syringe" | "sticky" | "cannon" | "arrow" | "jar" | "cleaver" | "plate" | "flare";
   model: string; trail: string; speed: number; gravity: number; lifetime: number; spin: boolean; team: number;

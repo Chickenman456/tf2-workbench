@@ -403,7 +403,8 @@ export class Viewer {
     // (a plasma kill is never gibs: C_TFRagdoll's TF_DMG_CUSTOM_PLASMA, m_bGib false; he dissolves, TFPlayer.Dissolve)
     if(hit.custom==="plasma")void startSoundEntry("TFPlayer.Dissolve");
     // (burnt to ash: the cinders, drg_fiery_death on him, C_TFRagdoll::CreateTFRagdoll; the body goes half a second on, see HitReactions)
-    if(hit.custom==="ash")this.spellBurst("drg_fiery_death",{follow:victim},4);
+    // (over his hitboxes, as the game's model emitters put it: its ash, embers and smoke come off the body, not its feet)
+    if(hit.custom==="ash")void this.waterEffect(victim,"drg_fiery_death",{height:Math.max(1,victim.bindHeight)/2,seconds:4});
     if(hit.kind==="blast" && left<=-10 && hit.load && hit.custom!=="plasma" && hit.custom!=="ash")reactions.burst(victim,hit.direction,hit.floor,hit.load,hit.blood!==false);
     else reactions.ragdoll(victim,hit.direction,hit.floor,hit.blood===false?undefined:hit.point,hit.kind==="melee"?"melee":"generic",hit.force,hit.bone ?? -1,hit.velocity,hit.custom);
     return true;
@@ -2820,12 +2821,18 @@ void main() {
     });
   }
   private readonly flameVictims:Actor[]=[];
+  /** When a flame last burned each character (see igniteAlong). */
+  private readonly flameBurnt=new WeakMap<Actor,number>();
   private igniteAlong(owner:Actor,start:THREE.Vector3|null,direction:THREE.Vector3,damage=0,green=false,ash=false){
     // burning is damage: with Damage off nothing burns (like the bullets and the blades)
     if(!start || !this.hitReactionsEnabled)return;
     // the flame does not stop at the first character: everyone along the stream is set alight (the flame manager hits every player its box touches)
+    const now=performance.now()/1000;
     for(const actor of this.reactionSystem().traceAll(owner,start,start.clone().addScaledVector(direction,350),12,this.flameVictims)){
       if(actor.conditions.uber)continue;
+      // (each one it touches burns no more often than tf_flamethrower_burn_frequency: CTFFlameManager::BCanBurnEntityThisFrame)
+      if(now-(this.flameBurnt.get(actor) ?? -1)<0.075)continue;
+      this.flameBurnt.set(actor,now);
       this.addTimedCondition(actor,"burning",/pyro/i.test(actor.particleModel?.path ?? "") ? 0.25 : 3);
       if(green)this.greenBurning.add(actor);else this.greenBurning.delete(actor);
       // (and the flame's own damage, each flame its share of the weapon's damage a second; it does not bleed)

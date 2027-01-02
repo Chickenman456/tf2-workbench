@@ -2233,7 +2233,7 @@ export class Actor {
     // (seen from its own eyes the body and what it wears are not drawn, but its weapon's effects are: the muzzle flash, the flames,
     // the smoke; they hang under the model's group. A taunt's invisibility hides it all.)
     if (this.modelGroup) this.modelGroup.visible = !(this.reactionHidden || this.listHidden || this.tauntBodyHidden);
-    for (const g of [this.classGroup, this.cosmeticGroup, this.helperGroup]) if (g) g.visible = !this.firstPersonHidden && (g !== this.classGroup || this.shownRegions.size > 0);
+    for (const g of [this.classGroup, this.cosmeticGroup, this.helperGroup]) if (g) g.visible = !this.firstPersonHidden && !this.bodyGone && (g !== this.classGroup || this.shownRegions.size > 0);
     if (this.fpParticles) this.fpParticles.visible = !this.firstPersonHidden;
     if (this.prop) this.prop.group.visible = !hidden && !this.propHidden && !this.propOver && !this.tauntPropsGone;
     this.changed = true;
@@ -2251,6 +2251,12 @@ export class Actor {
     this.syncHidden();
   }
   setReactionHidden(hidden: boolean) { this.reactionHidden = hidden; this.syncHidden(); }
+  /**
+   * The body and what it wears gone, its effects left (EF_NODRAW on a ragdoll burnt to ash or dissolved: the cinders and the ash stay on
+   * it, C_TFRagdoll::ClientThink).
+   */
+  setBodyGone(gone: boolean) { if (this.bodyGone !== gone) { this.bodyGone = gone; this.syncHidden(); } }
+  private bodyGone = false;
   /**
    * The worn items (not the held weapon): each one's model, skin, item, its place in the worn list and the class bone its root follows,
    * for the ones that fall off when he dies (C_TFPlayer::DropWearable).

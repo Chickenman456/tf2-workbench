@@ -451,7 +451,8 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
     let hurt_damage = match hurt_kind {
         "sniper" => 50.,
         "arrow" => 50.,
-        "flame" => num("Damage",0.) * num("TimeFireDelay",0.04),
+        // (a flame's burn: tf_flamethrower_damage_per_tick, 13, each one it touches no more often than tf_flamethrower_burn_frequency, 0.075 s)
+        "flame" => 13.,
         // (the energy rings' own: 20 a touch for the Righteous Bison's, which goes through, 60 for the Pomson's; CTFProjectile_EnergyRing::GetDamage)
         _ if matches!(wc,"tf_weapon_raygun"|"tf_weapon_drg_pomson") => if attribute("energy_weapon_penetration",0.)!=0. {20.} else {60.},
         _ => num("Damage",0.),

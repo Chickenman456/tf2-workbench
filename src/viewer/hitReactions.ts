@@ -290,7 +290,7 @@ export class HitReactions {
   private loose:Reaction[]=[];
   /** `keepGibs`: his pieces stay where they lie (he respawns), not taken away with him. */
   remove(actor:Actor,keepGibs=false){const e=this.entries.get(actor);if(!e)return;this.entries.delete(actor);if(e.dissolve)this.undissolve(e);
-    if(keepGibs && e.pieces.length){this.loose.push({...e,ragdoll:undefined,pieces:e.pieces});e.pieces=[];}this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;if(e.loopAll!==undefined)actor.playback.loopAll=e.loopAll;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
+    if(keepGibs && e.pieces.length){this.loose.push({...e,ragdoll:undefined,pieces:e.pieces});e.pieces=[];}this.stuck?.clearActor(actor);actor.setReactionHidden(false);actor.setBodyGone?.(false);actor.setTauntPropsGone?.(false);actor.endLive();actor.setClip(e.clip);actor.playback.time=e.time;actor.playback.playing=e.playing;if(e.loopAll!==undefined)actor.playback.loopAll=e.loopAll;actor.poseBones();if(e.dropped)actor.setDroppedItems(null);for(const p of e.pieces){(p.group.userData.wrapper as THREE.Group|undefined)?.removeFromParent();p.group.removeFromParent();p.skeleton?.dispose();}}
   /** The floor under a character where it stands (Source z), for its ragdoll and gibs to land on; null: the floor the caller gave. */
   groundOf:((actor:Actor)=>number|null)|null=null;
   /**
@@ -457,8 +457,10 @@ export class HitReactions {
     if(custom==="plasma")this.dissolve(actor,entry);
     // (burnt to ash: the body and what he wears are gone 0.5 s on, the cinders left: C_TFRagdoll::ClientThink's m_bBecomeAsh)
     if(custom==="ash")entry.ashIn=0.5;
-    if(custom && (custom==="plasma" || root.elements[14]-floor<=4) && Math.random()<=0.25 && this.deathSequence){
-      const seconds=this.deathSequence(actor,custom==="headshot"?"primary_death_headshot":custom==="plasma"?"dieviolent":"primary_death_backstab");
+    // (only these have one: GetSequenceForDeath's headshot and backstab, a dissolve's dieviolent; burning to ash has none)
+    const sequence=custom==="headshot"?"primary_death_headshot":custom==="backstab"?"primary_death_backstab":custom==="plasma"?"dieviolent":null;
+    if(sequence && (custom==="plasma" || root.elements[14]-floor<=4) && Math.random()<=0.25 && this.deathSequence){
+      const seconds=this.deathSequence(actor,sequence);
       if(seconds!==null){entry.dying={until:seconds,age:0,floor};void this.dropWearables(actor,entry,root,direction,new THREE.Vector3(Math.random()*120,Math.random()*120,0).multiplyScalar(Math.PI/180),floor);void this.dropWeapon(actor,entry,root,floor);return;}
     }
     this.goLimp(actor,entry,root,direction,floor,force,bone,velocity,0.05);
@@ -496,7 +498,7 @@ export class HitReactions {
       m.uniforms.uOpacity.value=m.userData.dissolveOpacity*keep;
       if(keep<1 && !m.transparent){m.transparent=true;m.depthWrite=false;m.uniforms.uAlphaOpaque.value=false;}
     }
-    if(keep<=0)entry.actor.setReactionHidden(true);
+    if(keep<=0)entry.actor.setBodyGone?.(true);
     // (its specks, over each hitbox, for as long as the dissolve draws: the fade's way in, then its way out at 2 s)
     if(d.age<2 && dt>0)this.dissolveSpecks(entry,d.age<1 ? d.age : 1);
   }
@@ -723,7 +725,7 @@ export class HitReactions {
     this.sparks?.step(dt,this.viewHeight);
     for(const e of this.entries.values()){
       if(e.dissolve && e.dissolve.age<2.1)this.stepDissolve(e,dt);
-      if(e.ashIn!==undefined){e.ashIn-=dt;if(e.ashIn<=0){e.ashIn=undefined;e.actor.setReactionHidden(true);}}
+      if(e.ashIn!==undefined){e.ashIn-=dt;if(e.ashIn<=0){e.ashIn=undefined;e.actor.setBodyGone?.(true);}}
       // (a death sequence played out: the ragdoll from where it ends, no force, the limbs as it moved them 0.1 s back)
       if(e.dying){e.dying.age+=dt;if(e.dying.age>=e.dying.until){const floor=e.dying.floor;e.dying=undefined;e.actor.playback.playing=false;
         const root=TO_SOURCE.clone().multiply(e.actor.particleRootFrame());e.rootInverse=root.clone().invert();

@@ -472,6 +472,7 @@ export class Actor {
     const allShown = !this.partsHidden;
     const previousClass = this.maskClass;
     this.modelPath = data.path;
+    this.cullBone = -1;
     this.clear();
     // Skeleton: bone matrices are written every frame from the rig (Source space); the inverse bind
     // matrices are the MDL poseToBone matrices, so skinning is exactly boneToWorld * poseToBone.
@@ -862,6 +863,14 @@ export class Actor {
     });
   }
 
+  /**
+   * The sphere the character's body and cosmetics are culled by when out of a camera's view (the engine draws a model only when its
+   * bounds are in view): about its pelvis as it moves, 100 units about (times its scale, which the group carries), more than a player and
+   * what he wears reach. A mesh's own bounds are its bind pose's, which the animation leaves behind.
+   */
+  private readonly cullSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 40), 100);
+  private cullBone = -1;
+  private cullable(mesh: THREE.SkinnedMesh) { mesh.boundingSphere = this.cullSphere; mesh.frustumCulled = true; return mesh; }
   /** A skinned mesh for one MDL mesh, skinned by `skeleton` in Source space (the group matrix converts to the viewer). */
   private makeSkinnedMesh(m: MeshData, material: THREE.ShaderMaterial, skeleton: THREE.Skeleton, owner: ModelData, flexList: FlexMesh[]): THREE.SkinnedMesh {
     let geo: THREE.BufferGeometry;
@@ -956,7 +965,7 @@ export class Actor {
           }
         }
         if (eye && material.fragmentShader === eyeFragmentShader) this.eyes.push({ material, data: eye });
-        const mesh = this.makeSkinnedMesh(m, material, this.skeleton, data, this.flexClass);
+        const mesh = this.cullable(this.makeSkinnedMesh(m, material, this.skeleton, data, this.flexClass));
         // what the condition materials are made from (a body mask or an eyeball has a material of its own, which they leave alone)
         if (!eye && material.userData.shared) mesh.userData.source = { data: this.materials.get(path) ?? null, paint: this.bodyPaint };
         // (a zombie's skin under an ÜberCharge: the zombie invulnerable family, two past the zombie one, e.g. soldier_red_zombie_invun:
@@ -1290,7 +1299,7 @@ export class Actor {
           const own = list[index].itemId;
           const warPaint = list[index].weapon ? this.heldSkin : own !== undefined && own !== null ? this.cosmeticSkins.get(own) ?? null : null;
           const material = this.ctx.mats.material(this.materials.get(path) ?? null, undefined, paint, spellFx, warPaint);
-          const mesh = this.makeSkinnedMesh(m, material, skeleton, data, this.flexCosmetic);
+          const mesh = this.cullable(this.makeSkinnedMesh(m, material, skeleton, data, this.flexCosmetic));
           mesh.userData.source = { data: this.materials.get(path) ?? null, paint, skins: override ? [override] : m.materials, base: override ?? m.material, spell: spellFx?.spell, gifts: spellFx?.gifts, warPaint };
           // (the held weapon's meshes: a killstreak's sheen sweeps along its length, see setSheen)
           if (list[index].weapon) mesh.userData.sheenFrame = weaponFrame ??= sheenFrame(data);
@@ -2840,6 +2849,8 @@ export class Actor {
     this.modelGroup.matrixWorldNeedsUpdate = true;
     const world = this.rig.boneWorld;
     for (let i = 0; i < world.length; i++) this.bones[i].matrixWorld.copy(world[i]);
+    if (this.cullBone < 0) this.cullBone = Math.max(0, this.boneNames.findIndex((n) => n.toLowerCase() === "bip_pelvis"));
+    if (world[this.cullBone]) this.cullSphere.center.setFromMatrixPosition(world[this.cullBone]);
     this.updateCosmetics();
     this.updateEyes();
     this.poseProp();

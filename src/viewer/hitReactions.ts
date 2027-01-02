@@ -16,6 +16,7 @@ import {ArticulatedRagdoll,SOLVER_PASSES} from "./ragdollPhysics";
 import {StuckArrows,arrowSpot,boltPlacement,pinPosition,transformedBox,wallAlong} from "./stuckArrows";
 import {BULLET_FORCE,FORCE_CLAMP} from "./damage";
 const TO_SOURCE=SOURCE_TO_VIEWER.clone().invert();
+const sampleRoot=new THREE.Matrix4(),sampleFrame=new THREE.Matrix4();
 export function segmentHit(start:THREE.Vector3,end:THREE.Vector3,boxes:THREE.Box3[]):{point:THREE.Vector3;index:number}|null {
   const delta=end.clone().sub(start),length=delta.length();if(length<1e-8)return null;
   const ray=new THREE.Ray(start,delta.divideScalar(length));let nearest=length+1e-6,result:THREE.Vector3|null=null,index=-1;
@@ -473,17 +474,20 @@ export class HitReactions {
    * gave each limb (C_BaseAnimating::GetRagdollInitBoneArrays: the bones boneDt earlier, RagdollApplyAnimationAsVelocity).
    */
   private history=new WeakMap<Actor,{t:number;frames:THREE.Matrix4[]}[]>();
-  /** Keeps this frame's bones of the characters (`now`: seconds). */
+  /** Keeps this frame's bones of the characters (`now`: seconds): the last ten frames each, their matrices used again (no garbage a frame). */
   sampleBones(actors:Actor[],now:number){
     if(!this.enabled)return;
     for(const actor of actors){
       if(this.entries.has(actor) && !this.entries.get(actor)!.dying)continue;
       const model=actor.particleModel;if(!model)continue;
-      const root=TO_SOURCE.clone().multiply(actor.particleRootFrame());
+      const root=sampleRoot.copy(TO_SOURCE).multiply(actor.particleRootFrame(sampleFrame));
       let list=this.history.get(actor);if(!list){list=[];this.history.set(actor,list);}
-      const frames=model.bones.map((_,i)=>{const f=actor.particleBoneFrame(i);return f?root.clone().multiply(f):root.clone();});
-      list.push({t:now,frames});
-      while(list.length>2 && now-list[1].t>=0.15)list.shift();
+      // (the oldest one over again: ten frames reach the 0.1 s a death sequence's ragdoll looks back, at 60 fps and less)
+      let s=list.length>=10 ? list.shift()! : null;
+      if(!s || s.frames.length!==model.bones.length)s={t:now,frames:model.bones.map(()=>new THREE.Matrix4())};
+      s.t=now;
+      for(let i=0;i<model.bones.length;i++){const f=actor.particleBoneFrame(i);s.frames[i].copy(root);if(f)s.frames[i].multiply(f);}
+      list.push(s);
     }
   }
   /** The bones `dt` seconds back (the nearest kept), and how long back they are; null: none kept. */

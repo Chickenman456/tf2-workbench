@@ -554,7 +554,7 @@ export const evalPoses = (path: string, requests: PoseRequest[], params: number[
 export interface GibDefinition {model:string;bone:string;attachment:string;offset:number[];velocity:number[];burst:number;fadeTime:number}
 export const playerGibs=(path:string)=>invoke<GibDefinition[]>("player_gibs",{path});
 
-export interface ModelPhysics {solids:{index:number;bone:string;mass:number}[];joints:{parent:number;child:number;min:number[];max:number[];friction:number[]}[];collisionPairs:number[][];collisionRules?:boolean;selfCollisions?:boolean}
+export interface ModelPhysics {solids:{index:number;bone:string;mass:number;/** the .phy solid's linear and angular damping, and its inertia factor */damping?:number;rotdamping?:number;inertia?:number}[];joints:{parent:number;child:number;min:number[];max:number[];friction:number[]}[];collisionPairs:number[][];collisionRules?:boolean;selfCollisions?:boolean}
 export const modelPhysics=(path:string)=>invoke<ModelPhysics>("model_physics",{path});
 
 /** Blender executables found on this machine, newest first (desktop). */

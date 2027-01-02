@@ -7,7 +7,7 @@ const H=1/120;
 const MAX_STEPS_PER_FRAME=4;
 /** Constraint iterations per step when nothing else is going on; HitReactions lowers it while many bodies are awake. */
 export const SOLVER_PASSES=24;
-interface Body {bone:number;id:number;mass:number;p:T.Vector3;q:T.Quaternion;scale:T.Vector3;center:T.Vector3;half:T.Vector3;v:T.Vector3;w:T.Vector3;corners:T.Vector3[];support:T.Vector3[];/** Radius of a sphere about `p` that holds the collision capsule. */reach:number}
+interface Body {bone:number;id:number;mass:number;/** the .phy solid's damping, rotdamping and inertia factor */damping:number;rotdamping:number;inertia:number;p:T.Vector3;q:T.Quaternion;scale:T.Vector3;center:T.Vector3;half:T.Vector3;v:T.Vector3;w:T.Vector3;corners:T.Vector3[];support:T.Vector3[];/** Radius of a sphere about `p` that holds the collision capsule. */reach:number}
 interface Joint {a:Body;b:Body;anchorA:T.Vector3;anchorB:T.Vector3;rest:T.Quaternion;restInverse:T.Quaternion;min:number[];max:number[]}
 interface Shape {box:T.Box3;support:T.Vector3[]}
 /** What the mesh says about each solid's size: the same for every character of a model, so it is measured once. */
@@ -28,6 +28,15 @@ function turn(b:Body,axis:T.Vector3){const n=axis.length();if(n>1e-8)b.q.premult
  * engine's VPhysics is not in the SDK; this is set by eye against the game's gibs, which hop off the ground several times.
  */
 const DEBRIS_BOUNCE=0.45;
+/** The default surface's friction (surfaceproperties' "default": 0.8), between the ragdoll and the ground. */
+const FRICTION=0.8;
+/** VPhysics' fastest spin (k_flMaxAngularVelocity: 360 * 10 degrees a second). */
+const MAX_SPIN=20*Math.PI;
+/**
+ * What of its speed a body keeps from step to step beyond its damping: this solver's joints and contacts are solved by moving the bodies,
+ * which leaves a little false speed behind each step; a little of it taken away keeps the limbs from trembling. 1: none taken.
+ */
+const LINEAR_KEEP=1,ANGULAR_KEEP=1;
 export class ArticulatedRagdoll {
   readonly bodies:Body[]=[];
   readonly joints:Joint[]=[];
@@ -60,7 +69,7 @@ export class ArticulatedRagdoll {
     const solids=physics.solids.length?physics.solids:[{index:0,bone:model.bones[0]?.name ?? "",mass:1}];
     for(const solid of solids){let bone=model.bones.findIndex(b=>b.name.toLowerCase()===solid.bone.toLowerCase());if(bone<0 && solids.length===1)bone=0;if(bone<0)continue;
       const p=new T.Vector3(),q=new T.Quaternion(),scale=new T.Vector3();initial[bone].decompose(p,q,scale);
-      const body:Body={bone,id:solid.index,mass:Math.max(.1,solid.mass),p,q,scale,center:new T.Vector3(),half:new T.Vector3(2,2,2),v:velocity.clone(),w:angular.clone(),corners:[],support:[],reach:0};this.bodies.push(body);byBone.set(bone,body);byId.set(solid.index,body);
+      const body:Body={bone,id:solid.index,mass:Math.max(.1,solid.mass),damping:solid.damping ?? 0,rotdamping:solid.rotdamping ?? 0,inertia:Math.max(.01,solid.inertia ?? 1),p,q,scale,center:new T.Vector3(),half:new T.Vector3(2,2,2),v:velocity.clone(),w:angular.clone(),corners:[],support:[],reach:0};this.bodies.push(body);byBone.set(bone,body);byId.set(solid.index,body);
     }
     const ancestor=(bone:number)=>{while(bone>=0){const b=byBone.get(bone);if(b)return b;bone=model.bones[bone]?.parent ?? -1;}return this.bodies[0];};
     const shapes=this.measure(model,physics,rig,ancestor);
@@ -158,7 +167,9 @@ export class ArticulatedRagdoll {
   /** World-space inverse inertia of a torque, approximated from the mesh bounds (written to \`out\`). */
   private inverseInertia(b:Body,torque:T.Vector3,out:T.Vector3){
     const h=b.half;out.copy(torque).applyQuaternion(qa.copy(b.q).invert());
-    out.set(out.x*3/(b.mass*(h.y*h.y+h.z*h.z)),out.y*3/(b.mass*(h.x*h.x+h.z*h.z)),out.z*3/(b.mass*(h.x*h.x+h.y*h.y)));
+    // (the solid's "inertia" scales its inertia, as VPhysics takes it: the players' limbs are 10, hard to set spinning)
+    const m=b.mass*b.inertia;
+    out.set(out.x*3/(m*(h.y*h.y+h.z*h.z)),out.y*3/(m*(h.x*h.x+h.z*h.z)),out.z*3/(m*(h.x*h.x+h.y*h.y)));
     return out.applyQuaternion(b.q);
   }
   private effectiveMass(b:Body,r:T.Vector3,direction:T.Vector3){vf.copy(r).cross(direction);this.inverseInertia(b,vf,vg);return 1/b.mass+vg.cross(r).dot(direction);}
@@ -204,9 +215,13 @@ export class ArticulatedRagdoll {
   push(bone:number,force:T.Vector3){
     let at=bone;while(at>=0 && !this.bodies.some(b=>b.bone===at))at=this.model.bones[at]?.parent ?? -1;
     const body=this.bodies.find(b=>b.bone===at) ?? this.bodies[0];if(!body)return;
-    const total=this.bodies.reduce((m,b)=>m+b.mass,0);
-    for(const b of this.bodies)b.v.addScaledVector(force,1/total);
-    body.v.addScaledVector(force,Math.min(1/body.mass,2/total));
+    const total=Math.max(1,this.bodies.reduce((m,b)=>m+b.mass,0));
+    // (RagdollCreate: the whole force on the struck body, ApplyForceCenter; every other body its share by mass, ApplyForceOffset at the
+    // struck body's position, which turns it too)
+    body.v.addScaledVector(force,1/body.mass);
+    for(const b of this.bodies){if(b===body)continue;
+      this.impulse(b,body.p.clone().sub(b.p),force.clone().multiplyScalar(b.mass/total));
+    }
     this.sleeping=false;this.quiet=0;
   }
   private hold(){const pin=this.pinned;if(pin){pin.body.p.copy(pin.at);pin.body.q.copy(pin.q);pin.body.v.set(0,0,0);pin.body.w.set(0,0,0);}}
@@ -278,13 +293,17 @@ export class ArticulatedRagdoll {
       this.hold();
     }
     if(this.world){this.mapTouch.fill(false);this.mapContacts();this.hold();}
-    let speed=0;this.bodies.forEach((b,i)=>{b.v.copy(b.p).sub(this.previousP[i]).divideScalar(H).multiplyScalar(.985);
+    // (each body's speed from where the step moved it, slowed by its own damping as the .phy gives it: 0 for the players' limbs, its spin by
+    // its rotdamping; no more than VPhysics' top spin, 10 turns a second)
+    let speed=0;this.bodies.forEach((b,i)=>{b.v.copy(b.p).sub(this.previousP[i]).divideScalar(H).multiplyScalar(Math.max(0,1-b.damping*H)*LINEAR_KEEP);
       // (the floor stops a body: it does not throw it up; being lifted out of it is not speed it keeps, VPhysics' contacts are not springs)
-      if(this.floorPush[i]>0)b.v.z=Math.min(b.v.z,this.riseBefore[i]);const dq=qa.copy(b.q).multiply(qb.copy(this.previousQ[i]).invert());if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);const angle=2*Math.acos(T.MathUtils.clamp(dq.w,-1,1)),axis=va.set(dq.x,dq.y,dq.z);b.w.copy(axis.lengthSq()>1e-10?axis.normalize().multiplyScalar(Math.min(12,angle/H)*.92):vb.set(0,0,0));
+      if(this.floorPush[i]>0)b.v.z=Math.min(b.v.z,this.riseBefore[i]);const dq=qa.copy(b.q).multiply(qb.copy(this.previousQ[i]).invert());if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);const angle=2*Math.acos(T.MathUtils.clamp(dq.w,-1,1)),axis=va.set(dq.x,dq.y,dq.z);b.w.copy(axis.lengthSq()>1e-10?axis.normalize().multiplyScalar(Math.min(MAX_SPIN,angle/H)*Math.max(0,1-b.rotdamping*H)*ANGULAR_KEEP):vb.set(0,0,0));
       let lowest=Infinity;for(const c of b.corners){const z=va.copy(c).applyQuaternion(b.q).z;if(z<lowest){lowest=z;vc.copy(va);}}
       const ground=b.p.z+lowest<this.floor+.2 || !!this.mapTouch[i];
       if(ground!==!!this.bodyTouch[i]){this.bodyTouch[i]=ground;if(ground)this.impact(vd.copy(b.p).add(vc),Math.max(0,-this.fallSpeed[i]));}
-      if(ground){b.v.x*=.8;b.v.y*=.8;b.w.multiplyScalar(.8);}speed=Math.max(speed,b.v.length(),b.w.length()*5);
+      // (the ground's friction, Coulomb's as VPhysics' contacts have it: what slides along the floor loses up to FRICTION times the push
+      // the floor gave it that step, the default surface's 0.8)
+      if(ground){const push=Math.max(this.floorPush[i]/H,800*H),slide=Math.hypot(b.v.x,b.v.y);if(slide>1e-6){const keep=Math.max(0,slide-FRICTION*push)/slide;b.v.x*=keep;b.v.y*=keep;}}speed=Math.max(speed,b.v.length(),b.w.length()*5);
     });this.quiet=speed<3?this.quiet+H:0;if(this.quiet>.75 || this.age>=20){this.sleeping=true;this.remainder=0;break;}
   }return true;}
 }

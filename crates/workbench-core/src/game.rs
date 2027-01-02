@@ -804,7 +804,8 @@ pub fn ragdoll_physics(vpk:&VpkSet,path:&str)->Result<serde_json::Value,String>{
     for node in &nodes {let Some(block)=node.block() else {continue;};
         let text=|key:&str|source_formats::kv::find(block,key).and_then(source_formats::kv::Node::as_str).unwrap_or("");
         let number=|key:&str,default:f64|text(key).parse::<f64>().ok().filter(|v|v.is_finite()).unwrap_or(default);
-        if node.key=="solid" {solids.push(serde_json::json!({"index":number("index",0.),"bone":text("name"),"mass":number("mass",1.)}));}
+        // (with its damping, rotdamping and inertia: what VPhysics slows its speed and its spin by, and how hard it is to turn)
+        if node.key=="solid" {solids.push(serde_json::json!({"index":number("index",0.),"bone":text("name"),"mass":number("mass",1.),"damping":number("damping",0.),"rotdamping":number("rotdamping",0.),"inertia":number("inertia",1.)}));}
         if node.key=="ragdollconstraint" {joints.push(serde_json::json!({"parent":number("parent",0.),"child":number("child",0.),"min":[number("xmin",0.),number("ymin",0.),number("zmin",0.)],"max":[number("xmax",0.),number("ymax",0.),number("zmax",0.)],"friction":[number("xfriction",0.),number("yfriction",0.),number("zfriction",0.)]}));}
         if node.key=="collisionrules" {collision_rules=true;self_collisions=text("selfcollisions")!="0";for pair in block.iter().filter(|n|n.key=="collisionpair") {if let Some(value)=pair.as_str(){let values:Vec<u32>=value.split(',').filter_map(|v|v.trim().parse().ok()).collect();if values.len()==2 {pairs.push(values);}}}}
     }

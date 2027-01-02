@@ -238,7 +238,11 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
             else if matches!(weapon_class,"tf_weapon_raygun"|"tf_weapon_drg_pomson") {"drg_pomson_impact".to_owned()} else if kind=="jar" {if weapon_class=="tf_weapon_jar_milk" {"peejar_impact_milk"} else {"peejar_impact"}.to_owned()}
             else if matches!(kind,"rocket"|"grenade"|"cannon"|"sticky"|"flare") {value(&script,"ExplosionEffect")} else {String::new()};
         let impact_air=if weapon_class=="tf_weapon_particle_cannon" || kind=="jar" {impact.clone()} else if matches!(kind,"rocket"|"grenade"|"cannon"|"sticky") {value(&script,"ExplosionPlayerEffect")} else {String::new()};
-        serde_json::json!({"kind":kind,"model":custom_model.unwrap_or_else(||model.to_owned()),"trail":trail,"speed":speed,"gravity":gravity,"lifetime":lifetime,"spin":spin,"team":team,"impact":impact,"impactAir":impact_air,"speedMax":if kind=="sticky" {2400.} else if kind=="arrow" && !bolt {2600.} else {speed},"gravityMin":if kind=="arrow" && !bolt {80.} else {gravity},"scale":if bolt {3.} else {1.},"damageRadius":if attribute("mult_dmg",1.)<=0. || kind=="flare" {0.} else {num("DamageRadius",146.)},"damage":num("Damage",90.),"armTime":attribute("sticky_arm_time",0.8).max(0.),"maxActive":8.+attribute("add_max_pipebombs",0.),"detonateMode":attribute("set_detonate_mode",0.),"flareType":if kind=="flare" {attribute("set_weapon_mode",0.)} else {0.},"spriteTrail":if kind=="arrow" && !bolt {if team==1 {"effects/arrowtrail_blu.vmt"} else {"effects/arrowtrail_red.vmt"}} else {""}})
+        serde_json::json!({"kind":kind,"model":custom_model.unwrap_or_else(||model.to_owned()),"trail":trail,"speed":speed,"gravity":gravity,"lifetime":lifetime,"spin":spin,"team":team,"impact":impact,"impactAir":impact_air,"speedMax":if kind=="sticky" {2400.} else if kind=="arrow" && !bolt {2600.} else {speed},"gravityMin":if kind=="arrow" && !bolt {80.} else {gravity},"scale":if bolt {3.} else {1.},"damageRadius":if attribute("mult_dmg",1.)<=0. || kind=="flare" {0.} else {num("DamageRadius",146.)},"damage":num("Damage",90.),"armTime":attribute("sticky_arm_time",0.8).max(0.),"maxActive":8.+attribute("add_max_pipebombs",0.),"detonateMode":attribute("set_detonate_mode",0.),
+            // (what bursts where it lands, its blast the damage: the rockets, the grenades, the Cow Mangler's energy ball, CTFProjectile_EnergyBall::Explode;
+            // an energy ring that goes through who it touches, the Bison's: ShouldPenetrate)
+            "blast":matches!(kind,"rocket"|"grenade"|"cannon"|"sticky") || weapon_class=="tf_weapon_particle_cannon",
+            "penetrate":matches!(weapon_class,"tf_weapon_raygun"|"tf_weapon_drg_pomson") && attribute("energy_weapon_penetration",0.)!=0.,"flareType":if kind=="flare" {attribute("set_weapon_mode",0.)} else {0.},"spriteTrail":if kind=="arrow" && !bolt {if team==1 {"effects/arrowtrail_blu.vmt"} else {"effects/arrowtrail_red.vmt"}} else {""}})
     });
     let colors = if matches!(weapon_class,"tf_weapon_particle_cannon"|"tf_weapon_raygun"|"tf_weapon_drg_pomson") {
         if team==1 {vec![0.345,0.52,0.635,0.145,0.427,0.55]} else {vec![0.72,0.22,0.23,0.5,0.18,0.125]}
@@ -448,6 +452,8 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
         "sniper" => 50.,
         "arrow" => 50.,
         "flame" => num("Damage",0.) * num("TimeFireDelay",0.04),
+        // (the energy rings' own: 20 a touch for the Righteous Bison's, which goes through, 60 for the Pomson's; CTFProjectile_EnergyRing::GetDamage)
+        _ if matches!(wc,"tf_weapon_raygun"|"tf_weapon_drg_pomson") => if attribute("energy_weapon_penetration",0.)!=0. {20.} else {60.},
         _ => num("Damage",0.),
     } * attribute("mult_dmg",1.);
     let hurt = serde_json::json!({"kind":hurt_kind,"damage":hurt_damage,"bullets":(num("BulletsPerShot",1.).max(1.)*attribute("mult_bullets_per_shot",1.)).round().max(1.),

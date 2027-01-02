@@ -2581,6 +2581,19 @@ void main() {
     stage("loading the weapon's model, particles and projectiles");
     const effect = await WeaponEffects.create(actor,profile,loadShell,this.mats,floor,this.projectileBounds(floor),{
       hit:(start,end)=>{
+        // the Righteous Bison's ring goes through who it touches, 20 a touch, a touch no more often than every 0.025 s (tf_bison_tick_time),
+        // not his teammates (CTFProjectile_EnergyRing::ProjectileTouch)
+        if(profile.projectile?.penetrate){
+          if(!this.hitReactionsEnabled)return null;
+          const now=performance.now()/1000,dir=end.clone().sub(start).normalize();
+          for(const victim of this.reactionSystem().traceAll(actor,start,end,4,[])){
+            if(this.canHurt && !this.canHurt(actor,victim))continue;
+            if(now-(this.bisonTouched.get(victim) ?? -1)<0.025)continue;
+            this.bisonTouched.set(victim,now);
+            this.hurtActor(victim,profile.hurt?.damage ?? 20,{kind:"generic",direction:dir,point:this.centreOf(victim),force:dir.clone().multiplyScalar(BULLET_FORCE),floor,attacker:actor,custom:profile.plasma?"plasma":undefined});
+          }
+          return null;
+        }
         const hit=this.reactionSystem().trace(actor,start,end);
         // a prop in the way stops it first when it is nearer than what it hits
         const prop=this.propHit(start,end);
@@ -2602,7 +2615,7 @@ void main() {
               this.addTimedCondition(hit.actor,"burning",pyro ? 0.25 : Math.min(10,left+7.5));
             }
           }
-          this.hurtActor(hit.actor,rangeDamage(hurt.damage,from,hurt)*flareHit,{kind:"generic",direction:dir,point:hit.point,force:dir.clone().multiplyScalar(BULLET_FORCE),bone:hit.bone,floor,group:this.reactionSystem().hitGroup(hit.actor,hit.box),attacker:actor});
+          this.hurtActor(hit.actor,rangeDamage(hurt.damage,from,hurt)*flareHit,{kind:"generic",direction:dir,point:hit.point,force:dir.clone().multiplyScalar(BULLET_FORCE),bone:hit.bone,floor,group:this.reactionSystem().hitGroup(hit.actor,hit.box),attacker:actor,custom:profile.plasma?"plasma":undefined});
         }
         return hit?.point ?? null;
       },
@@ -2789,6 +2802,8 @@ void main() {
    */
   /** The character each one's last rocket or grenade struck (and when), for its blast to give him all of its damage. */
   private readonly directHits=new Map<Actor,{victim:Actor;at:number}>();
+  /** When the Righteous Bison's ring last touched each character (its touches at most every tf_bison_tick_time). */
+  private readonly bisonTouched=new WeakMap<Actor,number>();
   private blast(owner:Actor,position:THREE.Vector3,radius:number,profile:WeaponProfile,floor:number,load:ShellLoader){
     const hurt=profile.hurt,damage=profile.projectile?.damage ?? hurt?.damage ?? 90;
     const reactions=this.reactionSystem(),from=this.centreOf(owner);

@@ -327,9 +327,9 @@ export class WeaponProjectiles {
   private remove(slot:Slot,explode:boolean) {
     const motion=slot.motion;if(!motion) return;
     if(explode) {
-      if(["rocket","grenade","cannon","sticky"].includes(this.profile.kind)){
+      if(this.profile.blast ?? ["rocket","grenade","cannon","sticky"].includes(this.profile.kind)){
         this.interactions?.explosion(motion.position.clone(),this.profile.damageRadius ?? 146);
-        const mark=this.scorchAt(motion);
+        const mark=["rocket","grenade","cannon","sticky"].includes(this.profile.kind) ? this.scorchAt(motion) : null;
         if(mark)this.interactions?.scorch?.(mark.point,mark.normal);
       }
       else if(this.profile.kind==="jar")this.interactions?.splash?.(motion.position.clone(),this.profile.damageRadius ?? 200);

@@ -188,9 +188,19 @@ export class NativeSimulation {
     return new Set(this.nodes.filter((node) => (node.definition.functions.operators ?? []).some(lock)));
   }
   /** Restart burst emitters without allocating another helper; stopping leaves existing particles alive. */
-  emission(action: 1 | 2 | 3) { this.commands.push(action); this.step(0); }
+  emission(action: 1 | 2 | 3) { this.commands.push(action); this.idleAfter = action === 3 ? -1 : 30; this.step(0); }
+  /**
+   * An effect told to stop (or to fire one burst) that has no particles left has nothing to step until it is told again: a weapon's
+   * muzzle flash, its tracers, its crit flash... each character's are many, stepped every frame for nothing. `idleAfter`: the ticks
+   * after the last command before it may rest (-1: never, it emits on; a burst's first particles may come a moment late).
+   */
+  private idleAfter = -1;
+  private get resting() {
+    return this.idleAfter === 0 && !this.commands.length && !this.inFlight && this.nodes.every((n) => n.particles.length === 0);
+  }
   step(dt: number) {
     if (this.disposed || this.failed) return;
+    if (this.resting) { this.ticks = 0; return; }
     this.ticks = Math.min(6, this.ticks + Math.round(dt * 60));
     if (this.inFlight || (!this.ticks && !this.commands.length)) return;
     const action = this.commands.shift() ?? 0;
@@ -206,6 +216,7 @@ export class NativeSimulation {
       this.shownFrame.copy(sent);
       this.shown = true;
       this.appliedTicks += ticks;
+      if (this.idleAfter > 0) this.idleAfter = Math.max(0, this.idleAfter - ticks);
     }).catch((error) => {
       if (this.disposed) return;
       this.failed = true;

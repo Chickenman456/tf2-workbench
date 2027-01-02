@@ -359,6 +359,14 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
         let found = if own.is_empty() { None } else { actions.iter().find_map(|a| vm_seq(&format!("{a}{own}"))) };
         if let Some(name) = found.or_else(|| actions.iter().find_map(|a| vm_seq(a))) { vm_seqs.insert(key.to_string(), serde_json::Value::String(name)); }
     }
+    // a melee weapon's critical swing (CTFWeaponBaseMelee::DoViewModelAnimation: ACT_VM_SWINGHARD when the attack crits), and a knife's
+    // raised hand behind a back (CTFKnife::BackstabVMThink: ACT_BACKSTAB_VM_UP, held on ACT_BACKSTAB_VM_IDLE, let down on _DOWN)
+    if role.starts_with("MELEE") || weapon_class == "tf_weapon_knife" {
+        for (key, action) in [("fireCrit", "VM_SWINGHARD"), ("backstabUp", "BACKSTAB_VM_UP"), ("backstabIdle", "BACKSTAB_VM_IDLE"), ("backstabDown", "BACKSTAB_VM_DOWN")] {
+            if key != "fireCrit" && weapon_class != "tf_weapon_knife" { continue; }
+            if let Some(name) = vm_seq(action) { vm_seqs.insert(key.to_string(), serde_json::Value::String(name)); }
+        }
+    }
     // the minigun's arms wind up and down as CTFMinigun::WindUp and WindDown send them (ACT_MP_ATTACK_STAND_PREFIRE and _POSTFIRE, the arms'
     // ACT_PRIMARY_ATTACK_STAND_PREFIRE m_spool_up and _POSTFIRE m_spool_down), spinning in between on ACT_VM_SECONDARYATTACK (m_spool_idle)
     if weapon_class == "tf_weapon_minigun" {
@@ -470,7 +478,7 @@ pub fn weapon_profile_in(vpk: &VpkSet, schema: &[source_formats::kv::Node], id: 
         "reloadPlaybackRate":if reload_scale>0. {(1./reload_scale).clamp(-4.,12.)} else {1.},
         "flame":if flame {vec![attribute("flame_speed",0.),attribute("flame_lifetime",0.),attribute("flame_random_life_time_offset",0.),attribute("flame_drag",0.),attribute("flame_gravity",0.),attribute("flame_up_speed",0.),attribute("flame_spread_degree",0.),attribute("mult_flame_size",1.),attribute("mult_end_flame_size",1.),attribute("flame_ignore_player_velocity",0.)]} else {vec![]},
         "reloadEnd":duration("RELOAD_FINISH",0.),"ammoEvent":ammo_event,"muzzle":muzzle,"muzzleCrit":muzzle_crit,"projectile":projectile,"colors":colors,"charge":charge,"throwable":throwable,"animReplacement":anim_replacement,"tracer":tracer,"consumable":consumable,"healing":healing,
-        "melee":if value(&item,"item_slot")=="melee" || role=="MELEE" {Some(serde_json::json!({"range":(if attribute("is_a_sword",0.)>0. {72.} else {48.})*attribute("melee_range_multiplier",1.),"hull":18.*attribute("melee_bounds_multiplier",1.),"delay":num("SmackDelay",0.2)}))} else {None},"hitscan":matches!(weapon_class,"tf_weapon_scattergun"|"tf_weapon_soda_popper"|"tf_weapon_pep_brawler_blaster"|"tf_weapon_minigun"|"tf_weapon_sniperrifle"|"tf_weapon_sniperrifle_decap"|"tf_weapon_sniperrifle_classic"|"tf_weapon_smg"|"tf_weapon_charged_smg"|"tf_weapon_revolver"|"tf_weapon_pistol"|"tf_weapon_pistol_scout"|"tf_weapon_handgun_scout_primary"|"tf_weapon_handgun_scout_secondary") || (weapon_class.contains("shotgun") && weapon_class!="tf_weapon_shotgun_building_rescue"),"range":num("Range",8192.),"brass":brass,"ejectTimes":eject,"continuous":weapon_class=="tf_weapon_minigun" || flame}))
+        "melee":if value(&item,"item_slot")=="melee" || role=="MELEE" {Some(serde_json::json!({"range":(if attribute("is_a_sword",0.)>0. {72.} else {48.})*attribute("melee_range_multiplier",1.),"hull":18.*attribute("melee_bounds_multiplier",1.),"delay":if weapon_class=="tf_weapon_knife" {0.} else {num("SmackDelay",0.2)}}))} else {None},"hitscan":matches!(weapon_class,"tf_weapon_scattergun"|"tf_weapon_soda_popper"|"tf_weapon_pep_brawler_blaster"|"tf_weapon_minigun"|"tf_weapon_sniperrifle"|"tf_weapon_sniperrifle_decap"|"tf_weapon_sniperrifle_classic"|"tf_weapon_smg"|"tf_weapon_charged_smg"|"tf_weapon_revolver"|"tf_weapon_pistol"|"tf_weapon_pistol_scout"|"tf_weapon_handgun_scout_primary"|"tf_weapon_handgun_scout_secondary") || (weapon_class.contains("shotgun") && weapon_class!="tf_weapon_shotgun_building_rescue"),"range":num("Range",8192.),"brass":brass,"ejectTimes":eject,"continuous":weapon_class=="tf_weapon_minigun" || flame}))
 }
 
 #[cfg(test)]

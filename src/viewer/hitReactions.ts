@@ -98,7 +98,7 @@ const BDAY_GIBS=["models/effects/bday_gib01.mdl","models/effects/bday_gib02.mdl"
   ...["balloon","burger","boot","bolt","can","clock","fish","gear1","gear2","gear3","gear4","gear5","hubcap","licenseplate","spring1","spring2","teeth","tire"].map(n=>`models/player/gibs/gibs_${n}.mdl`)];
 /** Everything about one gib model that does not depend on the victim: loaded once and shared by every character that bursts into it. */
 interface GibAsset {model:ModelData;materials:Map<string,MaterialData|null>;metadata:ParticleModelInfo;physics:ModelPhysics;rig:Rig;surfaceprop:string;meshes:{mesh:ModelData["bodyParts"][number]["models"][number]["meshes"][number];geo:THREE.BufferGeometry}[]}
-interface Reaction {dropped?:boolean;actor:Actor;clip:Actor["playback"]["clip"];time:number;playing:boolean;hidden:boolean;rootInverse:THREE.Matrix4;ragdoll?:SkeletonRagdoll|ArticulatedRagdoll;pieces:Piece[];savedPose:ReturnType<Actor["snapshotCustomPose"]>;floor:number}
+interface Reaction {/** a death sequence playing before the ragdoll (its length and how far in) */dying?:{until:number;age:number;floor:number};dropped?:boolean;actor:Actor;clip:Actor["playback"]["clip"];time:number;playing:boolean;hidden:boolean;rootInverse:THREE.Matrix4;ragdoll?:SkeletonRagdoll|ArticulatedRagdoll;pieces:Piece[];savedPose:ReturnType<Actor["snapshotCustomPose"]>;floor:number}
 export class HitReactions {
   enabled=true;
   frozen=false;
@@ -273,7 +273,7 @@ export class HitReactions {
   original(actor:Actor){const e=this.entries.get(actor);return e ? {pose:e.savedPose,time:e.time,playing:e.playing} : null;}
   has(actor:Actor){return this.entries.has(actor);}
   /** Whether some ragdoll or gib is still moving (their skeletons move without their meshes' transforms changing, which the shadow pass cannot see). */
-  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
+  get animating(){if(this.loose.length)return true;for(const e of this.entries.values()){if(e.dying)return true;if(e.ragdoll && !e.ragdoll.sleeping)return true;for(const p of e.pieces)if(p.simulation && !p.simulation.sleeping)return true;}return false;}
   /** Releases the shared gib geometry (the scene is being torn down). */
   dispose(){this.disposed=true;this.reset();for(const geo of this.gibGeometries)geo.dispose();this.gibGeometries=[];this.gibAssets.clear();}
   setEnabled(enabled:boolean){this.enabled=enabled;if(!enabled)this.reset();}
@@ -443,21 +443,62 @@ export class HitReactions {
    * was (`velocity`, Source units a second: the game gives it the player's own; still when not given), under the damage force of what killed it, `force` (kg·in/s; a bullet's 2400 along `direction` when not
    * given) on the body of the bone it struck (`bone`, the force bone; -1: the pelvis), each axis clamped to ±15000 as the player keeps it.
    */
-  ragdoll(actor:Actor,direction:THREE.Vector3,floor:number,hitPosition?:THREE.Vector3,how:"generic"|"melee"="generic",force?:THREE.Vector3,bone=-1,velocity=new THREE.Vector3()){
+  ragdoll(actor:Actor,direction:THREE.Vector3,floor:number,hitPosition?:THREE.Vector3,how:"generic"|"melee"="generic",force?:THREE.Vector3,bone=-1,velocity=new THREE.Vector3(),custom?:"headshot"|"backstab"){
     if(!this.enabled || this.has(actor) || !actor.particleModel)return;
     this.onDown?.(actor,how);
-    const {entry,root}=this.begin(actor,floor),bones=actor.particleModel.bones;
+    const {entry,root}=this.begin(actor,floor);
     floor=entry.floor;
-    const frames=bones.map((_,i)=>root.clone().multiply(actor.particleBoneFrame(i)!));
-    const push=(force ?? direction.clone().normalize().multiplyScalar(BULLET_FORCE)).clone().clampScalar(-FORCE_CLAMP,FORCE_CLAMP);
     if(hitPosition)this.blood(hitPosition.clone(),direction);
-    const physics=this.physics.get(actor.particleModel.path);
-    if(physics?.solids.length){const ragdoll=this.inWorld(new ArticulatedRagdoll(actor.particleModel,frames,physics,velocity,this.worldOf?.()?floor-4096:floor));ragdoll.push(bone>=0?bone:0,push);entry.ragdoll=ragdoll;}
-    // (no physics: the whole body takes the push, as a character of about 100 kg)
-    else entry.ragdoll=new SkeletonRagdoll(frames,bones.map(b=>b.parent),push.divideScalar(100).add(velocity),floor,bones.map(b=>b.name));
+    // (a headshot or a backstab plays its death a quarter of the time, on the ground: C_TFRagdoll::CreateTFRagdoll's GetSequenceForDeath,
+    // primary_death_headshot or _backstab, no force; the ragdoll takes over where it ends, C_TFRagdoll::FrameAdvance)
+    if(custom && root.elements[14]-floor<=4 && Math.random()<=0.25 && this.deathSequence){
+      const seconds=this.deathSequence(actor,custom==="headshot"?"primary_death_headshot":"primary_death_backstab");
+      if(seconds!==null){entry.dying={until:seconds,age:0,floor};void this.dropWearables(actor,entry,root,direction,new THREE.Vector3(Math.random()*120,Math.random()*120,0).multiplyScalar(Math.PI/180),floor);void this.dropWeapon(actor,entry,root,floor);return;}
+    }
+    this.goLimp(actor,entry,root,direction,floor,force,bone,velocity,0.05);
     // (his droppable items fall off him as he ragdolls too: C_TFRagdoll::CreateWearableGibs, after the ragdoll, with a spin of its own)
     void this.dropWearables(actor,entry,root,direction,new THREE.Vector3(Math.random()*120,Math.random()*120,0).multiplyScalar(Math.PI/180),floor);
     void this.dropWeapon(actor,entry,root,floor);
+  }
+  /**
+   * Plays a death sequence on a character (by name) and gives its length in seconds; null: it has none. Set by the viewer's owner.
+   */
+  deathSequence:((actor:Actor,name:string)=>number|null)|null=null;
+  /**
+   * The bones of each character a little while back (world, Source space), kept every frame: a ragdoll starts with the speed its animation
+   * gave each limb (C_BaseAnimating::GetRagdollInitBoneArrays: the bones boneDt earlier, RagdollApplyAnimationAsVelocity).
+   */
+  private history=new WeakMap<Actor,{t:number;frames:THREE.Matrix4[]}[]>();
+  /** Keeps this frame's bones of the characters (`now`: seconds). */
+  sampleBones(actors:Actor[],now:number){
+    if(!this.enabled)return;
+    for(const actor of actors){
+      if(this.entries.has(actor) && !this.entries.get(actor)!.dying)continue;
+      const model=actor.particleModel;if(!model)continue;
+      const root=TO_SOURCE.clone().multiply(actor.particleRootFrame());
+      let list=this.history.get(actor);if(!list){list=[];this.history.set(actor,list);}
+      const frames=model.bones.map((_,i)=>{const f=actor.particleBoneFrame(i);return f?root.clone().multiply(f):root.clone();});
+      list.push({t:now,frames});
+      while(list.length>2 && now-list[1].t>=0.15)list.shift();
+    }
+  }
+  /** The bones `dt` seconds back (the nearest kept), and how long back they are; null: none kept. */
+  private bonesBack(actor:Actor,dt:number):{frames:THREE.Matrix4[];dt:number}|null{
+    const list=this.history.get(actor);if(!list || list.length<2)return null;
+    const now=list[list.length-1].t;let best=list[0];
+    for(const s of list)if(Math.abs(now-s.t-dt)<Math.abs(now-best.t-dt) && now-s.t>1e-3)best=s;
+    const back=now-best.t;return back>1e-3?{frames:best.frames,dt:back}:null;
+  }
+  /** The ragdoll itself, from the pose he is in, his limbs moving as his animation moved them `boneDt` back. */
+  private goLimp(actor:Actor,entry:Reaction,root:THREE.Matrix4,direction:THREE.Vector3,floor:number,force:THREE.Vector3|undefined,bone:number,velocity:THREE.Vector3,boneDt:number){
+    const bones=actor.particleModel!.bones;
+    const frames=bones.map((_,i)=>root.clone().multiply(actor.particleBoneFrame(i)!));
+    const push=(force ?? direction.clone().normalize().multiplyScalar(BULLET_FORCE)).clone().clampScalar(-FORCE_CLAMP,FORCE_CLAMP);
+    const physics=this.physics.get(actor.particleModel!.path);
+    const back=this.bonesBack(actor,boneDt);
+    if(physics?.solids.length){const ragdoll=this.inWorld(new ArticulatedRagdoll(actor.particleModel!,frames,physics,velocity,this.worldOf?.()?floor-4096:floor,undefined,back ?? undefined));ragdoll.push(bone>=0?bone:0,push);entry.ragdoll=ragdoll;}
+    // (no physics: the whole body takes the push, as a character of about 100 kg)
+    else entry.ragdoll=new SkeletonRagdoll(frames,bones.map(b=>b.parent),push.divideScalar(100).add(velocity),floor,bones.map(b=>b.name));
   }
   /** A hit that does not kill: the blood where it struck (the game's blood impact, TraceBleed). */
   bleed(point:THREE.Vector3,direction:THREE.Vector3){if(this.enabled && !this.frozen)this.blood(point.clone(),direction);}
@@ -619,6 +660,10 @@ export class HitReactions {
     let awake=0;for(const e of this.entries.values()){if(e.ragdoll instanceof ArticulatedRagdoll && !e.ragdoll.sleeping)awake++;for(const p of e.pieces)if(p.simulation && p.simulation.joints.length && !p.simulation.sleeping)awake++;}
     const passes=awake<=4?SOLVER_PASSES:awake<=8?16:10;
     for(const e of this.entries.values()){
+      // (a death sequence played out: the ragdoll from where it ends, no force, the limbs as it moved them 0.1 s back)
+      if(e.dying){e.dying.age+=dt;if(e.dying.age>=e.dying.until){const floor=e.dying.floor;e.dying=undefined;e.actor.playback.playing=false;
+        const root=TO_SOURCE.clone().multiply(e.actor.particleRootFrame());e.rootInverse=root.clone().invert();
+        this.goLimp(e.actor,e,root,new THREE.Vector3(1,0,0),floor,new THREE.Vector3(),-1,new THREE.Vector3(),0.1);}}
       if(e.ragdoll && (e.ragdoll instanceof ArticulatedRagdoll?e.ragdoll.step(dt,passes):e.ragdoll.step(dt))!==false)e.actor.setLive(e.ragdoll.pose(e.rootInverse));
       for(const p of e.pieces)if(p.simulation && p.skeleton && p.simulation.step(dt,passes)!==false){
         p.simulation.worlds().forEach((m,i)=>p.skeleton!.bones[i].matrixWorld.copy(m));p.skeleton.update();

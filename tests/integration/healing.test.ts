@@ -12,22 +12,22 @@ function fixture() {
   return {viewer,medic,patient,enemy,endpoint:()=>endpoint};
 }
 test("Medi Gun acquires friendly characters and follows their source origin plus 50",()=>{
-  const f=fixture();assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),true);
+  const f=fixture();assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),true);
   assert.deepEqual(f.endpoint()!.toArray(),[300,0,50]);
-  assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(-1,0,0),true),true,"Retains patient when aim turns away");
-  assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),false),false);assert.equal(f.endpoint(),null);
+  assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(-1,0,0),true),true,"Retains patient when aim turns away");
+  assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),false),false);assert.equal(f.endpoint(),null);
 });
 test("enemy obstruction blocks acquisition and breaks an existing beam",()=>{
   const f=fixture();f.viewer.actorList.push(f.enemy);
-  assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
-  f.viewer.actorList.pop();assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),true);
-  f.viewer.actorList.push(f.enemy);assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
+  assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
+  f.viewer.actorList.pop();assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),true);
+  f.viewer.actorList.push(f.enemy);assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
 });
 test("Medi Gun uses separate acquisition and 1.2x retention ranges",()=>{
-  const f=fixture();assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),true);
+  const f=fixture();assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),true);
   f.patient.computeBounds=(out:THREE.Box3)=>out.copy(new THREE.Box3(new THREE.Vector3(500,-10,0),new THREE.Vector3(520,10,80)).applyMatrix4(SOURCE_TO_VIEWER));
-  assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(-1,0,0),true),true);
-  f.viewer.healingTargets.clear();assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
+  assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(-1,0,0),true),true);
+  f.viewer.healingTargets.clear();assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
   f.patient.computeBounds=(out:THREE.Box3)=>out.copy(new THREE.Box3(new THREE.Vector3(560,-10,0),new THREE.Vector3(580,10,80)).applyMatrix4(SOURCE_TO_VIEWER));
-  f.viewer.healingTargets.set(f.medic,f.patient);assert.equal(f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
+  f.viewer.healingTargets.set(f.medic,f.patient);assert.equal(!!f.viewer.healWeapon(f.medic,new THREE.Vector3(1,0,0),true),false);
 });

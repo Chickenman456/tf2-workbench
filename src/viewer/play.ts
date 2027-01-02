@@ -152,7 +152,8 @@ export interface PlayHost {
   onDamage?:(action:PlayDamageAction,direction:THREE.Vector3)=>void;
   onMelee?: (direction:THREE.Vector3,profile:WeaponProfile) => void;
   /** An attack of the weapon starts (CalcIsAttackCritical): whether it is a random critical hit, its shot and hits then critical. */
-  rollCrit?: (profile: WeaponProfile) => void;
+  /** Rolls the attack about to be made for a crit (true: it is a knife's backstab, CTFKnife::PrimaryAttack). */
+  rollCrit?: (profile: WeaponProfile, direction: THREE.Vector3) => boolean | void;
   onShot?: (direction: THREE.Vector3, charge?:number) => void;
   /** Whether a shot kicks the view (the weapon's PunchAngle), as in the game (default on). */
   viewPunch?: () => boolean;
@@ -1066,6 +1067,8 @@ export class PlayController {
   }
   /** Where the view looks up and down: the aim with its kick, as far as the game lets it. */
   private viewPitch() { return Math.min(Math.max(this.motion.pitch + this.punch, -89), 89); }
+  /** Where the player aims (Source space, a unit vector). */
+  aim() { return this.aimDirection(); }
   private aimDirection() {const pitch=this.viewPitch()*Math.PI/180,yaw=this.motion.yaw;return new THREE.Vector3(Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch));}
 
   private updateFiring(dt: number) {
@@ -1173,7 +1176,7 @@ export class PlayController {
 
   private weaponEvent(event: WeaponEvent) {
     // (each attack is rolled for a random crit before it is made: its sound, its shot and what it hits are critical)
-    if (event.type === "shot" && this.weapon) this.host.rollCrit?.(this.weapon.profile);
+    const backstab = event.type === "shot" && this.weapon ? this.host.rollCrit?.(this.weapon.profile, this.aimDirection()) === true : false;
     // (the viewmodel plays it too: the shot, each step of a reload)
     // (the minigun's arms go by its spin: see updateWeaponInput)
     // (and the flamethrower's arms: its firing loop, sent once as it starts firing, see flameBody)
@@ -1181,7 +1184,10 @@ export class PlayController {
     if (event.type === "shot") {
       if (this.weapon?.profile.throwable) this.thrownAt = performance.now();
       // (a flamethrower's body is its own: see flameBody)
-      if (this.weapon?.profile.weaponClass !== "tf_weapon_flamethrower" && (!this.weapon?.profile.continuous || !this.fight?.looping)) {
+      // (a backstab's gesture is its own: ACT_MP_ATTACK_STAND_SECONDARYFIRE, the knife's ACT_MP_ATTACK_STAND_MELEE_SECONDARY, CTFKnife::SendPlayerAnimEvent)
+      const stab = backstab ? this.seqActs.get("ACT_MP_ATTACK_STAND_MELEE_SECONDARY") : undefined;
+      if (stab?.length) this.fight = { seqs: [stab[0]], at: 0, cycle: 0 };
+      else if (this.weapon?.profile.weaponClass !== "tf_weapon_flamethrower" && (!this.weapon?.profile.continuous || !this.fight?.looping)) {
         this.animate("attack");
         if (this.weapon?.profile.continuous && this.fight) this.fight.looping=true;
       }

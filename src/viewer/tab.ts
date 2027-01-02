@@ -4055,6 +4055,11 @@ export function createViewTab(els: Els) {
       if (q) { a.playback.loopAll = false; void viewmodelSounds(vmAnim.modelPath, q.index, token, undefined, a); }
       return;
     }
+    // (a knife ready to backstab idles raised, ACT_BACKSTAB_VM_IDLE: CTFKnife::SendWeaponAnim; its swing puts it down, m_bReadyToBackstab)
+    if (action === "fire") knifeReady = false;
+    if (knifeReady && seqs.backstabIdle) seqs.idle = seqs.backstabIdle;
+    // (a critical swing is ACT_VM_SWINGHARD: CTFWeaponBaseMelee::DoViewModelAnimation; a knife's backstab)
+    if (action === "fire" && v.firstPersonActor?.critting && seqs.fireCrit) seqs.fire = seqs.fireCrit;
     // (inspectHold: brought up to look at, and held there, its inspect idle looping, until something else is played)
     const inspecting = action === "inspect" || action === "inspectHold";
     const q = action === "idle" ? null : play(inspecting ? seqs.inspectStart : seqs[action as keyof ViewmodelInfo["sequences"]], false);
@@ -4080,6 +4085,21 @@ export function createViewTab(els: Els) {
     }, (Math.max(1, q.frames - 1) / Math.max(1, q.fps)) * 1000);
   }
 
+
+  /** The knife in first person raised to backstab (CTFKnife::m_bReadyToBackstab). */
+  let knifeReady = false;
+  /**
+   * CTFKnife::BackstabVMThink each frame: while it idles, the knife is raised (ACT_BACKSTAB_VM_UP) when a backstab is there to be made, and
+   * lowered (ACT_BACKSTAB_VM_DOWN) when it no longer is.
+   */
+  function knifeThink(ready: boolean) {
+    const v = viewer, seqs = vm.info?.sequences;
+    if (!v || !vm.hands || !vmAnim.info || !seqs?.backstabUp || ready === knifeReady) return;
+    const index = (name?: string) => (name ? vmAnim.info?.sequences.find((q) => q.name.toLowerCase() === name.toLowerCase())?.index : undefined);
+    if (vmAnim.seq !== index(seqs.idle) && vmAnim.seq !== index(seqs.backstabIdle)) return;
+    knifeReady = ready;
+    void viewmodelPlay(ready ? "backstabUp" : "backstabDown");
+  }
 
   /**
    * A spell cast in first person (CTFSpellBook): the book switched to, the arms alone (attach_to_hands), ACT_SPELL_VM_DRAW played at the
@@ -9797,6 +9817,7 @@ export function createViewTab(els: Els) {
     };
     /** The player's medigun (medigun.ts), the last one he held (its charge stays while it is put away), the patient its beam is on this frame. */
     const medigun=new Medigun(),overheal=new Overheal();
+    let backstabVictim:Actor|null=null;
     let medigunSpec:MedigunSpec|null=null,medigunPatient:Actor|null=null,medigunLast=performance.now()/1000;
     let healLoop:Promise<{stop():void}|null>|null=null,chargedLoop:Promise<{stop():void}|null>|null=null;
     const stopLoop=(p:Promise<{stop():void}|null>|null)=>{void p?.then(x=>x?.stop());};
@@ -9905,6 +9926,13 @@ export function createViewTab(els: Els) {
       if(name) void startSoundEntry(name,()=>0.75);
     };
     // other characters killed: their death sound where they fall, as loud as the script's sound level carries it to the camera
+    // (a headshot's or a backstab's death: its sequence played to its end before he goes limp, C_TFRagdoll::CreateTFRagdoll)
+    v.deathSequence=(actor,name)=>{
+      const x=entities.find(en=>en.actor===actor),q=x?.anim.info?.sequences.find(s=>s.name.toLowerCase()===name);
+      if(!x || !q || q.frames<2) return null;
+      anim.select(actor,x.anim,q.index);actor.playback.loopAll=false;actor.playback.playing=true;
+      return (q.frames-1)/Math.max(1,q.fps);
+    };
     v.onCharacterDown=(actor,how)=>{
       // (his damage is forgotten when he spawns again: CTFPlayer::Spawn's ClearDamageEvents)
       if(actor===e.actor) { crits.forgetDamage(); scheduleRespawn(e); return; }
@@ -10563,7 +10591,10 @@ export function createViewTab(els: Els) {
         }
         syncHud();
       },
-      rollCrit: (profile) => {
+      rollCrit: (profile, direction) => {
+        // (a knife behind an enemy, facing his back: a backstab, always a crit, CTFKnife::PrimaryAttack's m_hBackstabVictim)
+        if(profile.weaponClass==="tf_weapon_knife") {backstabVictim=v.backstabTarget(e.actor,direction,profile);e.actor.attackCrit=!!backstabVictim;if(backstabVictim) return true;}
+        else backstabVictim=null;
         const melee=!!profile.melee,h=profile.hurt;
         const damage=h ? h.damage*(melee ? 1 : Math.max(1,h.bullets)) : 0;
         e.actor.attackCrit=profile.crit ? crits.roll(profile.itemId,profile.crit,melee,damage,profile.fireDelay,performance.now()/1000) : false;
@@ -10572,7 +10603,7 @@ export function createViewTab(els: Els) {
         speakWeaponFire();
         // (a Hale's fists: "damage bonus" 3, "melee range multiplier" 1.2, "melee bounds multiplier" 1.1)
         if(hale) profile={...profile,...(profile.melee ? {melee:{...profile.melee,range:profile.melee.range*1.2,hull:profile.melee.hull*1.1}} : {}),...(profile.hurt ? {hurt:{...profile.hurt,damage:profile.hurt.damage*3}} : {})};
-        const struck=v.meleeWeapon(e.actor,direction,profile);
+        const struck=v.meleeWeapon(e.actor,direction,profile,backstabVictim);backstabVictim=null;
         // (a critical hit that connects breaks a bottle, the Neon Annihilator's sign: CTFBreakableMelee::Smack, its Broken style)
         const w=e.held;
         if(struck==="flesh" && e.actor.critting && w?.breakable && w.styles.length>1 && (e.weaponStyles?.get(w.id) ?? 0)===0) {
@@ -10721,6 +10752,11 @@ export function createViewTab(els: Els) {
           medigunPatient=null;
         }
         haleJarated(now);
+        {
+          const p=e.held ? profiles.get(e.held.id) : undefined;
+          if(p?.weaponClass==="tf_weapon_knife" && v.firstPersonActor===e.actor && play && !v.isDamaged(e.actor)) knifeThink(!!v.backstabTarget(e.actor,play.aim(),p));
+          else knifeReady=false;
+        }
         if (!v.isDamaged(e.actor)) zombieFootfalls(x, z, now);
         // (CTFPlayerShared::UpdateCritBoostEffect: crit boosted with a weapon out, and not cloaked, the player hears the hum)
         syncCritHum(e.actor.conditions.crit && !!e.held && !e.actor.conditions.cloak);

@@ -172,7 +172,7 @@ export interface ViewmodelInfo {
    * (The Grappling Hook's: its fire and pull starts with their loops, fireIdle and pullIdle, and the pull's end: ACT_GRAPPLE_*. The
    * Huntsman's: its pull into its drawn loop, charge and chargeIdle, its strain into its loop, chargeStrain and chargeStrainIdle, and dryfire.)
    */
-  sequences: Partial<Record<"idle" | "draw" | "fire" | "fire2" | "reload" | "reloadStart" | "reloadEnd" | "inspectStart" | "inspectIdle" | "inspectEnd" | "spinUp" | "spinDown" | "fireIdle" | "pullStart" | "pullIdle" | "pullEnd" | "charge" | "chargeIdle" | "chargeStrain" | "chargeStrainIdle" | "dryfire", string>>;
+  sequences: Partial<Record<"idle" | "draw" | "fire" | "fire2" | "reload" | "reloadStart" | "reloadEnd" | "inspectStart" | "inspectIdle" | "inspectEnd" | "spinUp" | "spinDown" | "fireIdle" | "pullStart" | "pullIdle" | "pullEnd" | "charge" | "chargeIdle" | "chargeStrain" | "chargeStrainIdle" | "dryfire" | "fireCrit" | "backstabUp" | "backstabIdle" | "backstabDown", string>>;
   /** The Sandman's and the Wrap Assassin's ball: its model on the arms while it has one, the sequences with it in hand, how long a new one takes (s). */
   ball?: { model: string; sequences: Partial<Record<"idle" | "draw" | "fire" | "throw" | "grab", string>>; recharge: number } | null;
 }

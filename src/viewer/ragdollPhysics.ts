@@ -64,12 +64,25 @@ export class ArticulatedRagdoll {
   /** `speed`: how fast it struck (in/s, along the surface's normal), as VPhysics' collision event gives it: the impact sounds go by it. */
   onImpact:((point:T.Vector3,speed:number)=>void)|null=null;
   private touching=false;private bodyTouch:boolean[]=[];private impactAt=-Infinity;
-  constructor(private model:ModelData,initial:T.Matrix4[],physics:ModelPhysics,velocity:T.Vector3,private floor:number,angular=new T.Vector3()) {
+  /**
+   * `back`: the bones a moment earlier (`dt` seconds): each body starts with the speed and spin that took it from there to `initial`, as
+   * RagdollApplyAnimationAsVelocity gives it (the player's own movement in it), in place of `velocity`.
+   */
+  constructor(private model:ModelData,initial:T.Matrix4[],physics:ModelPhysics,velocity:T.Vector3,private floor:number,angular=new T.Vector3(),back?:{frames:T.Matrix4[];dt:number}) {
     const rig=new Rig(model.bones),byBone=new Map<number,Body>(),byId=new Map<number,Body>();
     const solids=physics.solids.length?physics.solids:[{index:0,bone:model.bones[0]?.name ?? "",mass:1}];
     for(const solid of solids){let bone=model.bones.findIndex(b=>b.name.toLowerCase()===solid.bone.toLowerCase());if(bone<0 && solids.length===1)bone=0;if(bone<0)continue;
       const p=new T.Vector3(),q=new T.Quaternion(),scale=new T.Vector3();initial[bone].decompose(p,q,scale);
-      const body:Body={bone,id:solid.index,mass:Math.max(.1,solid.mass),damping:solid.damping ?? 0,rotdamping:solid.rotdamping ?? 0,inertia:Math.max(.01,solid.inertia ?? 1),p,q,scale,center:new T.Vector3(),half:new T.Vector3(2,2,2),v:velocity.clone(),w:angular.clone(),corners:[],support:[],reach:0};this.bodies.push(body);byBone.set(bone,body);byId.set(solid.index,body);
+      let v=velocity.clone(),w=angular.clone();
+      const before=back?.frames[bone];
+      if(before && back!.dt>1e-3){
+        const p0=new T.Vector3(),q0=new T.Quaternion(),s0=new T.Vector3();before.decompose(p0,q0,s0);
+        v=p.clone().sub(p0).divideScalar(back!.dt);
+        const dq=q.clone().multiply(q0.clone().invert());if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);
+        const angle=2*Math.acos(T.MathUtils.clamp(dq.w,-1,1)),axis=new T.Vector3(dq.x,dq.y,dq.z);
+        w=axis.lengthSq()>1e-10?axis.normalize().multiplyScalar(angle/back!.dt):new T.Vector3();
+      }
+      const body:Body={bone,id:solid.index,mass:Math.max(.1,solid.mass),damping:solid.damping ?? 0,rotdamping:solid.rotdamping ?? 0,inertia:Math.max(.01,solid.inertia ?? 1),p,q,scale,center:new T.Vector3(),half:new T.Vector3(2,2,2),v,w,corners:[],support:[],reach:0};this.bodies.push(body);byBone.set(bone,body);byId.set(solid.index,body);
     }
     const ancestor=(bone:number)=>{while(bone>=0){const b=byBone.get(bone);if(b)return b;bone=model.bones[bone]?.parent ?? -1;}return this.bodies[0];};
     const shapes=this.measure(model,physics,rig,ancestor);
